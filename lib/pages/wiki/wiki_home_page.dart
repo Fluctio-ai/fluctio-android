@@ -16,6 +16,7 @@ import '../../ui/tap_to_unfocus.dart';
 import '../../wiki/wiki_models.dart';
 import '../../wiki/wiki_repo.dart';
 import '../../wiki/wiki_actions.dart';
+import '../app_drawer.dart';
 import 'wiki_page_detail.dart';
 
 /// Native wiki tab (replaces the WebView container): the web's
@@ -71,6 +72,9 @@ class _WikiHomePageState extends ConsumerState<WikiHomePage> {
       length: _tabs.length,
       child: MasterDetailScaffold(
         appBar: AppBar(
+          // Top-level drawer page: menu leading like every sibling list
+          // page — pushed detail/graph pages keep the automatic back.
+          leading: ShellDrawerButton.adaptive(context),
           // Stats sit centered between the title and the graph action
           // (user feedback 2026-11-21) — not left-aligned under it.
           title: Row(

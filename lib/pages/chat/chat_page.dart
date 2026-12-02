@@ -460,10 +460,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // The session title leads (user preference); agent switching lives in
     // the drawer/sidebar header. Title gutters come from the global
     // AppBarTheme. Inline (wide) use: no status-bar padding, no leading
-    // (the permanent sidebar replaces the drawer hamburger).
+    // (the permanent sidebar replaces the drawer hamburger). Phone use:
+    // the leading hamburger opens the shell drawer.
     AppBar chatHeader({required bool inline}) => AppBar(
           primary: !inline,
           automaticallyImplyLeading: !inline,
+          leading: inline ? null : const ShellDrawerButton(),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -639,14 +641,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // so a PopScope here is never consulted (it silently stopped working
     // when the shell landed).
     return Scaffold(
-        // The shell's permanent sidebar replaces the modal drawer on wide
-        // layouts.
-        drawer: AppDrawer.adaptive(context),
-        // Narrow left-edge strip (36px): slow drags open the drawer only
-        // near the edge — a full-width arena zone would out-rank every
-        // inner horizontal scroller (markdown tables/code blocks). The
-        // DrawerFling below adds the fling fallback for plain areas.
-        drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
+        // Drawer: hosted by the AppShell on phones (side-by-side dock,
+        // ShellDrawerButton in the header) and the permanent sidebar on
+        // wide layouts. Edge drags + flings land in the shell too.
         // Wide: no global appBar — the header renders inside the chat
         // column (chatHeader below) so it never spans the sidebar/panel.
         appBar: wide ? null : chatHeader(inline: false),

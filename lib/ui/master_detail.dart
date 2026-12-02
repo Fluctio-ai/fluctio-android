@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../pages/app_drawer.dart';
 import 'breakpoints.dart';
 
 import 'fling_detector.dart';
@@ -31,7 +30,9 @@ class MasterDetailScaffold extends StatefulWidget {
   });
 
   /// Page app bar — spans the whole content area above both panes.
-  final PreferredSizeWidget? appBar;
+  /// Concretely an AppBar: the scaffold injects the drawer hamburger
+  /// into the leading slot when the page didn't set one.
+  final AppBar? appBar;
 
   /// The always-visible list column.
   final Widget listPane;
@@ -101,14 +102,11 @@ class _MasterDetailScaffoldState extends State<MasterDetailScaffold> {
             ],
           );
     return Scaffold(
-      // Same drawer story as every list surface (adaptive = gone on wide,
-      // where the AppShell already mounts the permanent sidebar).
-      drawer: AppDrawer.adaptive(context),
-      drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
-      // The arena drag must step aside with the fling fallback — a page
-      // that owns its horizontal flings (diary's day view) would
-      // otherwise see BOTH fire on one swipe (drawer + day switch).
-      drawerEnableOpenDragGesture: widget.drawerFling,
+      // The drawer lives in the AppShell now (side-by-side dock on
+      // phones, permanent sidebar on wide); this page only keeps the
+      // fling fallback. The fallback must step aside when a page owns
+      // its horizontal flings (diary's day view) or one swipe would
+      // fire both (drawer + day switch).
       appBar: widget.appBar,
       floatingActionButton: widget.floatingActionButton,
       // Always mounted, [DrawerFling.active] flips it inert — remounting

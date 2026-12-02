@@ -184,14 +184,22 @@ spacing 渲染成 em 高度 span，TextScaler 随字一起缩，无需额外系�
   容；历史/首屏永不动画。reduced-motion 降级 120ms 纯淡入。
 - **Flow（常驻/循环）** 打字三点 1.4s；dashboard 卡片 320ms stagger 上
   浮 10px。一屏循环动效 ≤2 个；只动 transform/opacity。
+- **导航转场**（路由 chrome，`page_transition.dart`）：纯左右 1:1 拼接
+  平移，双页同曲线（entranceCurve）同速；无 fade/scale/scrim。抽屉开合
+  240ms 同曲线跟手。
 
 ## Layout
 
 - **手机一律单列**；平板/横屏双列（`MasterDetailScaffold` 列表+详情）。
-- **导航 = 抽屉**：`/` 即新对话（web parity，无底部 tab）；全部内容列表
-  页挂 `AppDrawer`；宽屏（`hasPermanentSidebar`）常驻左侧栏。手势按层级
-  分配：列表页右滑呼抽屉；对话页右滑呼抽屉；日记周日历态左右滑切日期；
-  三级详情不挂抽屉手势（`lib/ui/fling_detector.dart` 是唯一实现）。
+- **导航 = 抽屉**：`/` 即新对话（web parity，无底部 tab）；手机端抽屉由
+  AppShell 并排承载（`shellDrawerProvider`，列表页不再各自挂 modal
+  drawer）；宽屏（`hasPermanentSidebar`）常驻左侧栏。手势按层级分配：
+  列表页右滑呼抽屉；对话页右滑呼抽屉；日记周日历态左右滑切日期；三级
+  详情不挂抽屉手势（`lib/ui/fling_detector.dart` 是唯一实现）。
+- **页面转场**：全平台纯左右 1:1 拼接滑动（`SlideTogetherTransitionsBuilder`）——
+  新页从右滑入、旧页同速左移，无渐显渐隐无缩放（user 2026-12-02）；返回键
+  三级链：栈底 back 呼抽屉 → 2s 内 back 关抽屉+退出确认（服务模式直接
+  隐藏）→ 2s 内 back 退出；抽屉开超 2s 的 back 仅收起。
 - **间距阶梯** 4/8/12/16/20/24（`AppSpace.xs`–`xxl`），新代码只从阶梯取。
 - **圆角一族一屏**：4px 嵌套 / 6px 控件 / 12px 卡片 / 16px 全屏容器。
 - **触控目标 ≥44dp**（Android 平台规范 48dp 取 app 紧凑档 44）；无重叠无
@@ -270,7 +278,8 @@ Rule.** 表面静止即平；层级确需抬升才用分组卡，高密度列表
 
 ### Navigation
 - 抽屉（手机）/ 常驻侧栏（宽屏）：agent 头 + 工具九宫格 + 项目 + 最近对
-  话 + 设置；宽度 85% 屏（露出区可点关）。
+  话 + 设置；手机端为 AppShell 并排拼接抽屉（宽 85% 屏，右侧露出页面
+  右缘，露出区可点关；豆包式，非覆盖式 modal）。
 
 ## Do's and Don'ts
 

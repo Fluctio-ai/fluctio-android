@@ -97,18 +97,53 @@ void main() {
 
     expect(find.byType(WorkspacePanel), findsOneWidget);
     expect(find.byType(AppDrawer), findsOneWidget);
-    // Embedded sidebar — no modal Drawer is built until opened.
+    // No modal Drawer anywhere — the phone shell docks it side-by-side
+    // and the tablet layout embeds it; the Drawer widget is retired.
     expect(find.byType(Drawer), findsNothing);
   });
 
-  testWidgets('phone portrait: no panel, no embedded sidebar', (tester) async {
+  testWidgets('phone portrait: drawer docked hidden until opened', (tester) async {
     // 400x800 logical — compact.
     setSurface(tester, const Size(800, 1600), 2.0);
     await tester.pumpWidget(app(store: _FakeChatStore.new));
     await tester.pump();
 
     expect(find.byType(WorkspacePanel), findsNothing);
+    // The shell drawer is mounted (kept alive across navigation) but
+    // offstage while closed.
     expect(find.byType(AppDrawer), findsNothing);
+    expect(find.byType(AppDrawer, skipOffstage: false), findsOneWidget);
+
+    // Hamburger opens it — side-by-side: the drawer shows AND the page
+    // stays mounted beside it (no cover, no scrim). (pump() first to
+    // land the tap callback + animation start before the time jump.)
+    await tester.tap(find.byType(ShellDrawerButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(AppDrawer), findsOneWidget);
+    expect(find.byType(ChatPage), findsOneWidget);
+  });
+
+  testWidgets('back ladder: bottom-route back opens the drawer, second back confirms exit',
+      (tester) async {
+    setSurface(tester, const Size(800, 1600), 2.0);
+    await tester.pumpWidget(app(store: _FakeChatStore.new));
+    await tester.pump();
+
+    // First back at the bottom route opens the drawer.
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(AppDrawer), findsOneWidget);
+
+    // Second back with the drawer open goes straight to the exit
+    // confirm (toast is a silent platform no-op in tests) — the drawer
+    // STAYS open: back must never bounce back to the bare page (user
+    // feedback 2026-12-02 — the close-on-back loop).
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(AppDrawer), findsOneWidget);
   });
 
   testWidgets('tablet portrait: sidebar embedded, panel stays hidden', (tester) async {

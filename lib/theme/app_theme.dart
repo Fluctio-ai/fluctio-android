@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 
+import 'page_transition.dart';
 import 'tokens.dart';
 
 /// Material themes built from the web token tables (no seed/tonal
@@ -48,6 +49,16 @@ abstract final class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      // Slide-together transitions on every platform, test host included
+      // (widget tests run on windows) — see page_transition.dart.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: SlideTogetherTransitionsBuilder(),
+          TargetPlatform.iOS: SlideTogetherTransitionsBuilder(),
+          TargetPlatform.windows: SlideTogetherTransitionsBuilder(),
+          TargetPlatform.linux: SlideTogetherTransitionsBuilder(),
+        },
+      ),
       extensions: [
         // Markdown base: link color + block styles (tinted code/table/
         // quote, hairline borders per DESIGN.md §4), built once here.

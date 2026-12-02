@@ -38,10 +38,8 @@ class KbBookmarksPage extends ConsumerWidget {
     final bookmarks = agentId == null ? null : ref.watch(kbBookmarksProvider(agentId));
 
     return Scaffold(
-      // Drawer on every list surface — same gesture zone as chat.
-      drawer: AppDrawer.adaptive(context),
-      drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
-      appBar: AppBar(title: Text(l.kbBookmarks)),
+      appBar: AppBar(
+          leading: ShellDrawerButton.adaptive(context), title: Text(l.kbBookmarks)),
       floatingActionButton: AppFab(
         onPressed: agentId == null ? null : () => _add(context, ref, agentId),
         icon: LucideIcons.plus,

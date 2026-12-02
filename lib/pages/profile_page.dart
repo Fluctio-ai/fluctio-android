@@ -12,6 +12,7 @@ import '../notify/notify_service_controller.dart';
 import '../theme/font_scale.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_mode.dart';
+import 'app_drawer.dart';
 import '../theme/tokens.dart';
 import 'chat/chat_image.dart';
 import '../ui/settings_list.dart';
@@ -85,7 +86,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final auth = ref.watch(authControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l.navMe)),
+      // Top-level drawer page: menu leading like every sibling list page.
+      appBar: AppBar(
+          leading: ShellDrawerButton.adaptive(context), title: Text(l.navMe)),
       body: ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.xxl),
         children: [

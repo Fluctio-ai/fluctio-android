@@ -19,6 +19,7 @@ import '../../ui/slide_action.dart';
 import '../../util/app_toast.dart';
 import 'kb_editor_page.dart';
 import 'kb_text_view_page.dart';
+import '../app_drawer.dart';
 
 /// Flash notes (灵感闪记): newest-first list, "记一笔" quick capture,
 /// tap to edit, menu to delete. Wide layouts split list|preview with the
@@ -46,7 +47,9 @@ class _KbFlashPageState extends ConsumerState<KbFlashPage> {
         : null;
 
     return MasterDetailScaffold(
-      appBar: AppBar(title: Text(l.kbIdeas)),
+      appBar: AppBar(
+            leading: ShellDrawerButton.adaptive(context),
+            title: Text(l.kbIdeas)),
       floatingActionButton: AppFab(
         onPressed: agentId == null ? null : () => _new(context, ref, agentId),
         icon: LucideIcons.plus,

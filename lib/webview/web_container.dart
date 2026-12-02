@@ -33,7 +33,7 @@ abstract final class WebRoutes {
 /// cookie, injected via WebViewCookieManager before the first load —
 /// the same mechanism the browser uses, so no token-in-URL exposure.
 class WebContainerPage extends ConsumerStatefulWidget {
-  const WebContainerPage({super.key, required this.title, required this.path, this.showTitle = true, this.showDrawer = false});
+  const WebContainerPage({super.key, required this.title, required this.path, this.showTitle = true});
 
   final String title;
 
@@ -46,11 +46,6 @@ class WebContainerPage extends ConsumerStatefulWidget {
   /// False hides the app bar entirely — for web pages that carry their
   /// own title/back header, so the two never stack up.
   final bool showTitle;
-
-  /// True mounts the app drawer with the chat gesture zone — for web
-  /// surfaces that read like a list page. Off for editors, where an
-  /// edge drag belongs to the embedded surface.
-  final bool showDrawer;
 
   @override
   ConsumerState<WebContainerPage> createState() => _WebContainerPageState();
@@ -205,12 +200,14 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
         }
       },
       child: Scaffold(
-      appBar: widget.showTitle ? AppBar(title: Text(widget.title)) : null,
-      drawer: widget.showDrawer ? AppDrawer.adaptive(context) : null,
-      // (edge width is moot when showDrawer=false — there is no drawer)
-      drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
+      appBar: widget.showTitle
+          ? AppBar(
+              leading: ShellDrawerButton.adaptive(context),
+              title: Text(widget.title))
+          : null,
+      // Drawer: hosted by the AppShell on phones (side-by-side dock).
       // DrawerFling: the WebView's horizontal drags bubble scroll
-      // notifications that would eat the arena drag — same fallback as
+      // notifications that would eat the edge drag — same fallback as
       // the list surfaces (the 36px strip alone is not enough).
       body: SafeArea(
         // No app bar (showTitle=false): the web page owns the top chrome,

@@ -88,9 +88,8 @@ class _ResearchListPageState extends ConsumerState<ResearchListPage> {
     final list = researches?.value;
 
     return Scaffold(
-      drawer: AppDrawer.adaptive(context),
-      drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
-      appBar: AppBar(title: Text(l.navResearch)),
+      appBar: AppBar(
+          leading: ShellDrawerButton.adaptive(context), title: Text(l.navResearch)),
       body: DrawerFling(
         child: Column(
           children: [

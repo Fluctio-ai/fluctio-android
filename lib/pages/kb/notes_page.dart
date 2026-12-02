@@ -22,6 +22,7 @@ import '../../ui/load_states.dart';
 import '../../ui/slide_action.dart';
 import 'kb_editor_page.dart';
 import 'kb_text_view_page.dart';
+import '../app_drawer.dart';
 
 /// Notes: markdown list + plain-text editor (upsert on save), read-only
 /// attachment listing.
@@ -48,7 +49,9 @@ class _KbNotesPageState extends ConsumerState<KbNotesPage> {
         : null;
 
     return MasterDetailScaffold(
-      appBar: AppBar(title: Text(l.kbNotes)),
+      appBar: AppBar(
+            leading: ShellDrawerButton.adaptive(context),
+            title: Text(l.kbNotes)),
       floatingActionButton: AppFab(
         onPressed: agentId == null ? null : () => _new(context, ref, agentId),
         icon: LucideIcons.plus,

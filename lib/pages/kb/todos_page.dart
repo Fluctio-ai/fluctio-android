@@ -54,10 +54,8 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
     final todos = agentId == null ? null : ref.watch(kbTodosProvider(agentId));
 
     return Scaffold(
-      // Drawer on every list surface — same gesture zone as chat.
-      drawer: AppDrawer.adaptive(context),
-      drawerEdgeDragWidth: AppDrawer.edgeDragWidth,
-      appBar: AppBar(title: Text(l.kbTodos)),
+      appBar: AppBar(
+          leading: ShellDrawerButton.adaptive(context), title: Text(l.kbTodos)),
       floatingActionButton: AppFab(
         onPressed: agentId == null ? null : () => _edit(context, ref, agentId, null),
         icon: LucideIcons.plus,

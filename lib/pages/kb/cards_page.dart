@@ -24,6 +24,7 @@ import '../../ui/labeled_section.dart';
 import '../../util/dates.dart';
 import '../../chat/markdown.dart';
 import 'card_source_link.dart';
+import '../app_drawer.dart';
 
 /// Cards dashboard: streak + review CTA on the title row, filter tabs,
 /// manual card creation.
@@ -157,6 +158,7 @@ class _KbCardsPageState extends ConsumerState<KbCardsPage> {
       length: 4,
       child: MasterDetailScaffold(
         appBar: AppBar(
+          leading: ShellDrawerButton.adaptive(context),
           title: Text(l.kbCards),
           // The stats numbers became filter tabs (user feedback): due /
           // active / mastered / archived with inline counts, evenly

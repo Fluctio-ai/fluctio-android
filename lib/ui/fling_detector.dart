@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'breakpoints.dart';
+import 'shell_drawer.dart';
 
 /// Raw-pointer horizontal fling detector that bypasses the gesture arena.
 ///
@@ -98,17 +100,17 @@ class _HorizontalFlingDetectorState extends State<HorizontalFlingDetector> {
   }
 }
 
-/// [HorizontalFlingDetector] wired to open the modal drawer — the
-/// fling fallback for list rows (Slidable) that eat the Scaffold's
-/// arena-based drawer drag. A no-op where no modal drawer is mounted
-/// (wide layouts run the permanent sidebar instead).
+/// [HorizontalFlingDetector] wired to open the shell drawer — the
+/// fling fallback for list rows (Slidable) that eat arena-based
+/// drags. A no-op on wide layouts, which run the permanent sidebar
+/// instead (the AppShell mounts no drawer layer there).
 ///
 /// [active] toggles the callbacks WITHOUT remounting the subtree:
 /// flipping between `DrawerFling(child)` and bare `child` swaps the
 /// body slot's runtimeType and rebuilds everything under it (scroll
 /// positions lost, drags cancelled) — diary's reading-mode flip needs
 /// the detector to stay put and just go inert.
-class DrawerFling extends StatelessWidget {
+class DrawerFling extends ConsumerWidget {
   const DrawerFling({super.key, required this.child, this.active = true});
 
   final Widget child;
@@ -118,15 +120,11 @@ class DrawerFling extends StatelessWidget {
   final bool active;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (!active || hasPermanentSidebar(context)) return child;
-    return Builder(builder: (context) {
-      final scaffold = Scaffold.maybeOf(context);
-      if (scaffold == null || !scaffold.hasDrawer) return child;
-      return HorizontalFlingDetector(
-        onFlingRight: scaffold.openDrawer,
-        child: child,
-      );
-    });
+    return HorizontalFlingDetector(
+      onFlingRight: () => ref.read(shellDrawerProvider.notifier).open(),
+      child: child,
+    );
   }
 }

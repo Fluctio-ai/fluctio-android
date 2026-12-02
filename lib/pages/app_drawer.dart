@@ -12,6 +12,7 @@ import '../ui/dialogs.dart';
 import '../ui/load_states.dart';
 import '../ui/row_actions_menu.dart';
 import '../ui/settings_list.dart';
+import '../ui/shell_drawer.dart';
 import '../util/app_toast.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -25,19 +26,12 @@ import 'chat/panels.dart';
 /// and 设置 in the footer. One navigation surface instead of the old
 /// bottom tab bar.
 ///
-/// [embedded] drops the Drawer chrome: the tablet landscape layout hosts
-/// the same content as a permanent left sidebar (web app-shell parity),
-/// where "close the drawer" before navigating makes no sense.
+/// Hosted by the AppShell on phones (side-by-side dock, 85% width —
+/// shellDrawerProvider owns the open state) and as the permanent left
+/// sidebar on wide layouts (web app-shell parity). The host provides
+/// the Material ground; this is pure content.
 class AppDrawer extends ConsumerStatefulWidget {
-  const AppDrawer({super.key, this.embedded = false});
-
-  final bool embedded;
-
-  /// The modal drawer for phone layouts; null on wide layouts where the
-  /// AppShell's permanent sidebar already provides navigation — a null
-  /// drawer also suppresses the Scaffold's hamburger.
-  static Widget? adaptive(BuildContext context) =>
-      hasPermanentSidebar(context) ? null : const AppDrawer();
+  const AppDrawer({super.key});
 
   /// The drawer gesture zone every surface shares. Narrow left-edge
   /// strip (2026-11-19, supersedes both the quarter-width ticket 13 zone
@@ -46,7 +40,8 @@ class AppDrawer extends ConsumerStatefulWidget {
   /// hit path — markdown tables and code blocks lost their horizontal
   /// swipe app-wide. Fast flings anywhere still open the drawer via
   /// `DrawerFling` (raw pointer, outside the arena); this strip keeps
-  /// slow edge drags working clear of the system back strip.
+  /// slow edge drags working clear of the system back strip. Hosted by
+  /// the AppShell now, same geometry.
   static const double edgeDragWidth = 36.0;
 
   @override
@@ -152,7 +147,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                         size: 16, color: theme.colorScheme.outline),
                     title: Text(l.seeAllChats),
                     onTap: () {
-                      _closeIfModal(context);
+                      _closeBeforeNav();
                       // Replacement, not push: the chat↔list lap (chat →
                       // drawer → list → open chat) must not grow the
                       // stack by two live ChatPages per lap — each pushed
@@ -169,39 +164,32 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
               leading: const Icon(LucideIcons.settings, size: 20),
               title: Text(l.navSettings),
               onTap: () {
-                _closeIfModal(context);
+                _closeBeforeNav();
                 context.push('/me');
               },
             ),
           ],
         ),
     );
-    if (widget.embedded) return body;
-    // Near-full modal drawer (QQ parity, revises the 2026-11-11
-    // full-screen request): the exposed 15% of the page closes on tap
-    // and keeps the context visible, so closing no longer depends on
-    // the back key or an in-drawer swipe (whose right-edge start the
-    // system gesture strip eats). Still closable by drag or back.
-    return Drawer(
-      shape: const RoundedRectangleBorder(),
-      width: MediaQuery.sizeOf(context).width * 0.85,
-      child: body,
-    );
+    return body;
   }
 
-  /// Modal-drawer hosts close before navigating; the embedded tablet
-  /// sidebar has nothing to close (a pop there would pop the page).
-  void _closeIfModal(BuildContext context) {
-    if (!widget.embedded) Navigator.of(context).pop();
+  /// Phone layouts close the shell drawer before navigating — the next
+  /// page should slide in beside a closed dock. The wide permanent
+  /// sidebar has nothing to close.
+  void _closeBeforeNav() {
+    if (!hasPermanentSidebar(context)) {
+      ref.read(shellDrawerProvider.notifier).close();
+    }
   }
 
   void _openKb(BuildContext context, String route) {
-    _closeIfModal(context);
+    _closeBeforeNav();
     context.push(route);
   }
 
   Future<void> _newChat(BuildContext context) async {
-    _closeIfModal(context);
+    _closeBeforeNav();
     final sid = await ref.read(chatStoreProvider.notifier).newChat();
     if (sid.isNotEmpty && context.mounted) {
       context.go('/c/${Uri.encodeComponent(sid)}');
@@ -209,7 +197,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
   }
 
   Future<void> _newChatInProject(BuildContext context, String projectId) async {
-    _closeIfModal(context);
+    _closeBeforeNav();
     final sid = await ref.read(chatStoreProvider.notifier).newChatInProject(projectId);
     if (sid.isNotEmpty && context.mounted) {
       context.go('/c/${Uri.encodeComponent(sid)}');
@@ -219,7 +207,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
   void _openSession(BuildContext context, String sid) {
     final agentId = ref.read(agentsProvider).selectedId;
     if (agentId == null) return;
-    _closeIfModal(context);
+    _closeBeforeNav();
     ref.read(chatStoreProvider.notifier).openSession(agentId, sid);
     context.go('/c/${Uri.encodeComponent(sid)}');
   }
@@ -630,6 +618,25 @@ class _ProjectRow extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// AppBar leading for phone layouts: the hamburger that opens the
+/// shell drawer (the same slot the old per-page modal drawer filled
+/// via automaticallyImplyLeading). [adaptive] returns null on wide
+/// layouts so the automatic back/close arrow logic stands there.
+class ShellDrawerButton extends ConsumerWidget {
+  const ShellDrawerButton({super.key});
+
+  static Widget? adaptive(BuildContext context) =>
+      hasPermanentSidebar(context) ? null : const ShellDrawerButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return IconButton(
+      icon: const Icon(LucideIcons.menu),
+      onPressed: () => ref.read(shellDrawerProvider.notifier).open(),
     );
   }
 }

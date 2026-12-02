@@ -17,6 +17,7 @@ import '../../ui/master_detail.dart';
 import '../../ui/load_states.dart';
 import '../../ui/row_meta.dart';
 import '../../util/dates.dart';
+import '../app_drawer.dart';
 
 /// Diary (web `agents/<id>/knowledge/diary`, stacked for mobile): the
 /// month heatmap calendar stays pinned on top; the area below swaps
@@ -326,7 +327,9 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
     // (week calendar, reading mode) owns horizontal flings for date
     // switching; every other state keeps the drawer gesture.
     return MasterDetailScaffold(
-      appBar: AppBar(title: Text(l.kbDiary)),
+      appBar: AppBar(
+            leading: ShellDrawerButton.adaptive(context),
+            title: Text(l.kbDiary)),
       drawerFling: _selected == null || !_collapsed,
       placeholderIcon: LucideIcons.calendarDays,
       placeholderText: l.kbSelectToView,

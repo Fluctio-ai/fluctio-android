@@ -42,15 +42,13 @@ class SessionListPage extends ConsumerWidget {
 
     if (!agents.loaded) {
       return Scaffold(
-        drawer: AppDrawer.adaptive(context),
-        appBar: AppBar(title: Text(l.navChat)),
+        appBar: AppBar(leading: ShellDrawerButton.adaptive(context), title: Text(l.navChat)),
         body: const SkeletonListView(),
       );
     }
     if (agents.agents.isEmpty) {
       return Scaffold(
-        drawer: AppDrawer.adaptive(context),
-        appBar: AppBar(title: Text(l.navChat)),
+        appBar: AppBar(leading: ShellDrawerButton.adaptive(context), title: Text(l.navChat)),
         body: EmptyState(
           icon: LucideIcons.bot,
           message: l.chatNoAgent,
@@ -64,8 +62,8 @@ class SessionListPage extends ConsumerWidget {
 
     final selected = agents.selected!;
     return Scaffold(
-      drawer: AppDrawer.adaptive(context),
       appBar: AppBar(
+        leading: ShellDrawerButton.adaptive(context),
         title: PopupMenuButton<String>(
           // Same gate as the drawer's agent header — a single agent has
           // nothing to switch, and a lone-option menu reads as a stub.

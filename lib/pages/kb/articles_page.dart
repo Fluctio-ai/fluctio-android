@@ -20,6 +20,7 @@ import '../../ui/load_states.dart';
 import '../../ui/slide_action.dart';
 import '../../ui/tap_to_unfocus.dart';
 import 'article_detail_page.dart';
+import '../app_drawer.dart';
 
 /// KB articles: server-side semantic search over the whole knowledge
 /// base, plain list otherwise.
@@ -97,7 +98,9 @@ class _KbArticlesPageState extends ConsumerState<KbArticlesPage> {
         : ref.watch(kbSourcesProvider(agentId));
 
     return MasterDetailScaffold(
-      appBar: AppBar(title: Text(l.kbArticles)),
+      appBar: AppBar(
+            leading: ShellDrawerButton.adaptive(context),
+            title: Text(l.kbArticles)),
       placeholderIcon: LucideIcons.newspaper,
       placeholderText: l.kbSelectToView,
       detail: _selectedId == null
