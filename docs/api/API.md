@@ -206,7 +206,7 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 - `POST /kb/cards/{cid}/archive` `/restore` → `{status}`
 - `KBCard`：`{id, question, answer, source_type, source_ref, source_excerpt, status(active|mastered|archived), interval_index, due_at?, last_reviewed_at?, review_count, lapse_count, created_at, updated_at}`
 
-## 8. Wiki / Diary / Workflow
+## 8. Wiki / Diary / Research
 
 - Wiki（internal/setup/handlers_wiki.go、internal/wiki）：
   - `WikiPage`：`{id, agent_id, page_type, slug, title, body?, summary, source_ids, tags, created_at, updated_at, revision}`（RFC3339）。页面 id 有两形态：UUID 与 `page_type:slug`（正文 `[[链接]]` 用后者，handler 两种都解析，handlers_wiki.go:104）
@@ -225,8 +225,18 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
   - `PATCH /api/agents/{id}/diary/shelved/{cid}` body `{"status":"resolved"|"dropped"}` → `200 {status, settled}`（handlers_diary.go handleDiaryShelvedSettle）：手动结算一条账本——resolved=点击条目即确认（查看就算，不要求真去继续对话）/dropped=不再提醒。`settled:true` 本次生效，`settled:false` 幂等 no-op（已结算或 id 不存在，重复点击安全）；非法 status 400；agent 不存在 404。结算写 `resolution="manual"`，`source`（创建出处）不动。app 侧触发纪律：**点击条目时 fire-and-forget PATCH + 跳会话深链，渲染时绝不能触发**（否则列表一显示就自动清空）。服务端另有退役 sweep：超账本窗口（3 天，沉默=默认认可）的 open 行每半小时批量转 `dropped/resolution="expired"`，行保留不删除——点击结算与 sweep 竞态安全（两者都只动 open 行）
   - `DailyDiary`：`{agentId, date, overview, themes:[{title,summary,points[],topics?,session?,segments?:[{session,start,end}]}], blindspots:[{point,reason}], shelved:[DiaryShelved], archives:[string], model, generatedAt}`；themes/blindspots 均空 = 当日无对话内容（生成过但空，shelved 不计入）；segments 为 #seq-N 会话引用
   - `DiaryShelved`（store/diary.go:44）：`{id?, topic, context, since(YYYY-MM-DD 首次搁浅), session, seq, status("open"|"resolved")}`——用户说"回头再说"后未捡起的话题，跨日记滚动账本：每天 Pass 3 继承前账，捡起的标 resolved（当日展示后退役）；session/seq 是回到搁浅现场的 #seq-N 深链。`id` 是 shelved_candidates 行 id（上述 PATCH 的地址），旧快照缺省/0 = 只可跳转不可结算
-- Workflow：`/api/agents/{agentID}/workflows` 全套 CRUD + `run`、`run/stream`、`runs`（list/get/del/批量删）、`runs/{runID}/resume(/stream)`（M6 表单交互）、`schedules` CRUD
-- Workflow 运行流事件：NodeStart/NodeComplete/Done（形状待补，M4 时补）
+- Research（internal/setup/handlers_research.go；路由注册 server.go:364-372；SPEC `specs/research-canvas/SPEC.md`）：
+  - `GET /api/agents/{id}/research` → `{ok, researches:[Research]}`（列表带 `node_count`，store/research.go:13）
+  - `POST /api/agents/{id}/research` body `{question}` → `{ok, research, nodeId}`：建研究 + 根节点（status=running），异步起 turn
+  - `GET /api/agents/{id}/research/{rid}` → `{ok, research, nodes:[ResearchNode]}`：树由客户端按 `parent_id` 拼装；有 running 节点时画布 2s 轮询此端点
+  - `DELETE /api/agents/{id}/research/{rid}` → `{ok:true}`：级联删节点
+  - `POST /api/agents/{id}/research/{rid}/nodes` body `{parentId?, question}` → `{ok, nodeId}`：`parentId` 省略 = 再加一个根；父节点必须是同研究中 status=done 的节点（否则 409）
+  - `POST /api/agents/{id}/research/{rid}/nodes/{nodeID}/stop` → `{ok:true}`：仅 running 可停（否则 409），行落 failed、error=`已手动停止`
+  - `POST /api/agents/{id}/research/{rid}/nodes/{nodeID}/retry` → `{ok:true}`：仅 failed 可重试（否则 409），原地重置后重跑
+  - `POST /api/agents/{id}/research/{rid}/compose` body `{nodeIds, instruction}` → `{ok, summary, composed}`：同步把选中节点沿问题链整理成文档并写 KB；选中节点必须全部 done（否则 409），单次上限 10min
+  - `Research`：`{id, agent_id, title, question, created_at, updated_at, node_count}`
+  - `ResearchNode`：`{id, research_id, agent_id, parent_id, question, answer_md, summary, options_json, sources_json, status(running|done|failed), error, created_at, updated_at}`；`summary` 是模型在答案开头写出的 1–2 句摘要（≤120 字；turn 运行中就可能先落库供轮询展示，旧行/旧服务可能为空，客户端需回退到 answer_md 预览）；`options_json`/`sources_json` 是 JSON **字符串**（内容为字符串数组），web 端 `JSON.parse` 后使用
+  - 节点 turn 异步执行、单节点 15min 上限；`options_json` 是模型末尾的延伸问题，供画布/大纲派生下一层节点；节点有 `summary` 后先更新摘要、再在完成时写 `answer_md`/`sources_json`
 
 ## 9. 设置面（system settings）
 
@@ -266,5 +276,6 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 
 ## 附：版本
 
+- 契约 v0.4（2026-12-02）：后端移除 workflow 子系统（fluctio `73790b1`）；§8 换为 Research 画布端点（出处 `internal/setup/handlers_research.go`，路由 `server.go:364-372`），补 `ResearchNode.summary`（turn 运行中先落摘要）与 compose（同步 ≤10min）。
 - 契约 v0.3（2026-10-29）：新增 §11 通知队列（list/ack/stream；出处 `handlers_notifications.go` + `store/notifications.go` 游标+删除模型）。
 - 契约 v0.2（2026-09-29）：补全票 04 所需字段——事件 data 形状全表、stop/steer body 与响应、subscribe 回放/去重规则、history 分页与条目形状、WebSession/todo/chat-only/agents 列表响应（出处见各条）。KB/Wiki/Workflow body 细节按票补。

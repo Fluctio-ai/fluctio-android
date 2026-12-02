@@ -4,10 +4,80 @@
   "navChat": "Chat",
   "navKnowledge": "Knowledge",
   "navWiki": "Wiki",
-  "navWorkflow": "Workflows",
+  "navResearch": "Research",
+  "researchNewPlaceholder": "Enter a question to research…",
+  "researchCreate": "Research",
+  "researchEmpty": "No research yet",
+  "researchNodesCount": "{n, plural, =1{1 node} other{{n} nodes}}",
+  "@researchNodesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchNotFound": "Research not found or deleted",
+  "researchNodeRunning": "Searching and reasoning…",
+  "researchSourcesCount": "{n, plural, =1{1 source} other{{n} sources}}",
+  "@researchSourcesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchDomainsCount": "{n, plural, =1{1 domain} other{{n} domains}}",
+  "@researchDomainsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchChildrenCount": "{n, plural, =1{1 follow-up} other{{n} follow-ups}}",
+  "@researchChildrenCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchPrevLevel": "Up one level",
+  "researchNextLevel": "Next level",
+  "researchTopLevel": "Top level",
+  "researchNoNextLevel": "No follow-ups",
+  "researchNoChildren": "No follow-ups yet",
+  "researchFollowUpPlaceholder": "Ask a follow-up on this node…",
+  "researchListError": "Failed to load",
+  "researchStop": "Stop",
+  "researchRetry": "Retry",
+  "researchCompose": "Organize & save",
+  "researchComposeCheck": "Select this node for organize-and-save",
+  "researchComposeTitle": "Organize research into the knowledge base",
+  "researchComposeDesc": "{n} node(s) selected. The model organizes them along the question threads and writes the result through its KB tools (a new note by default).",
+  "@researchComposeDesc": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchComposeInstructionPh": "Optional instruction: append to an existing note / extract todos / conclusions only…",
+  "researchComposeRun": "Organize",
+  "researchComposeRunning": "Organizing and writing to the knowledge base…",
+  "researchComposeDone": "Organized",
+  "researchComposeDoneDesc": "{n} selected node(s) processed. The model reported:",
+  "@researchComposeDoneDesc": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchComposeFailed": "Organize request failed",
+  "researchDeleteConfirm": "Delete this research and all its nodes?",
+  "researchSourcesTitle": "Sources",
   "navTools": "Tools",
-  "workflowNew": "New workflow",
-  "workflowNewHint": "Workflow id (letters, digits, - and _)",
   "navSettings": "Settings",
   "comingSoon": "This module arrives in a later milestone",
   "setupTitle": "Connect to your Fluctio",

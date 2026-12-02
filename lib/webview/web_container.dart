@@ -18,7 +18,6 @@ import 'local_web_server.dart';
 /// visibly, instead of at four inline call sites).
 abstract final class WebRoutes {
   static String wiki(String agentId) => '/agents/$agentId/wiki';
-  static String workflows(String agentId) => '/agents/$agentId/workflows';
   static String noteEditor(String agentId) => '/agents/$agentId/knowledge/notes';
   static String diagnostics() => '/settings/diag';
 
@@ -28,8 +27,8 @@ abstract final class WebRoutes {
       '/api/agents/$agentId/files/${encodeWorkspacePath(path)}';
 }
 
-/// Generic WebView fallback container (ticket 10): expensive features
-/// (whiteboard / graph / workflow editor / diagnostics) load the web app
+/// Generic WebView fallback container (ticket 10): expensive web
+/// features (whiteboards / graphs / diagnostics) load the web app
 /// inside a WebView instead of a native rewrite. Auth is the session
 /// cookie, injected via WebViewCookieManager before the first load —
 /// the same mechanism the browser uses, so no token-in-URL exposure.
@@ -45,12 +44,12 @@ class WebContainerPage extends ConsumerStatefulWidget {
   final String path;
 
   /// False hides the app bar entirely — for web pages that carry their
-  /// own title/back header (Workflows), so the two never stack up.
+  /// own title/back header, so the two never stack up.
   final bool showTitle;
 
   /// True mounts the app drawer with the chat gesture zone — for web
-  /// surfaces that read like a list page (Wiki). Off for editors
-  /// (Workflows), where an edge drag belongs to the canvas.
+  /// surfaces that read like a list page. Off for editors, where an
+  /// edge drag belongs to the embedded surface.
   final bool showDrawer;
 
   @override
@@ -146,7 +145,7 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
     +'[data-slot="sidebar-container"]{display:none!important}'
     // The desktop sidebar is gap-spacer + fixed panel: hiding only the
     // panel leaves the w-(--sidebar-width) gap holding ~256px of blank
-    // at the left edge (symptom: workflow editor not filling the width).
+    // at the left edge (symptom: embedded editor not filling the width).
     +'[data-slot="sidebar-gap"]{display:none!important}'
     +'[data-slot="sidebar-inset"]{margin:0!important;min-width:0!important}';
   if(!document.getElementById('fluctio-hide-sidebar')) document.head.appendChild(s);
@@ -213,10 +212,18 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
       // DrawerFling: the WebView's horizontal drags bubble scroll
       // notifications that would eat the arena drag — same fallback as
       // the list surfaces (the 36px strip alone is not enough).
-      body: DrawerFling(
-        child: IndexedStack(
-          index: _stackIndex,
-          children: [
+      body: SafeArea(
+        // No app bar (showTitle=false): the web page owns the top chrome,
+        // so consume the system insets here — otherwise its header sits
+        // under the status bar and the canvas under the gesture bar.
+        top: !widget.showTitle,
+        bottom: !widget.showTitle,
+        left: !widget.showTitle,
+        right: !widget.showTitle,
+        child: DrawerFling(
+          child: IndexedStack(
+            index: _stackIndex,
+            children: [
             // 0: loading — blank in local mode (assets answer in
             // milliseconds; a spinner flash is pure noise). Online keeps
             // the progress view.
@@ -245,6 +252,7 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
               onRelogin: () => ref.read(authControllerProvider.notifier).logout(),
             ),
           ],
+          ),
         ),
       ),
       ),

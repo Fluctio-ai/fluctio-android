@@ -22,16 +22,113 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navWiki => 'Wiki';
 
   @override
-  String get navWorkflow => '工作流';
+  String get navResearch => '研究';
+
+  @override
+  String get researchNewPlaceholder => '输入要研究的问题…';
+
+  @override
+  String get researchCreate => '研究';
+
+  @override
+  String get researchEmpty => '还没有研究记录';
+
+  @override
+  String researchNodesCount(int n) {
+    return '$n 个节点';
+  }
+
+  @override
+  String get researchNotFound => '研究不存在或已被删除';
+
+  @override
+  String get researchNodeRunning => '正在检索与推理…';
+
+  @override
+  String researchSourcesCount(int n) {
+    return '$n 个引用来源';
+  }
+
+  @override
+  String researchDomainsCount(int n) {
+    return '$n 域';
+  }
+
+  @override
+  String researchChildrenCount(int n) {
+    return '$n 个子问题';
+  }
+
+  @override
+  String get researchPrevLevel => '上一级';
+
+  @override
+  String get researchNextLevel => '下一级';
+
+  @override
+  String get researchTopLevel => '已是顶级';
+
+  @override
+  String get researchNoNextLevel => '无子问题';
+
+  @override
+  String get researchNoChildren => '还没有子问题';
+
+  @override
+  String get researchFollowUpPlaceholder => '对此节点追问…';
+
+  @override
+  String get researchListError => '加载失败';
+
+  @override
+  String get researchStop => '停止';
+
+  @override
+  String get researchRetry => '重跑';
+
+  @override
+  String get researchCompose => '整理入库';
+
+  @override
+  String get researchComposeCheck => '勾选此节点（用于整理入库）';
+
+  @override
+  String get researchComposeTitle => '整理研究内容入库';
+
+  @override
+  String researchComposeDesc(int n) {
+    return '已勾选 $n 个节点。模型会按提问脉络整理成一篇内容，并调用知识库工具写入（默认存为新笔记）。';
+  }
+
+  @override
+  String get researchComposeInstructionPh =>
+      '附加要求（可选）：例如追加到某个已有笔记 / 提炼成待办 / 只保留结论…';
+
+  @override
+  String get researchComposeRun => '开始整理';
+
+  @override
+  String get researchComposeRunning => '正在整理并写入知识库…';
+
+  @override
+  String get researchComposeDone => '整理完成';
+
+  @override
+  String researchComposeDoneDesc(int n) {
+    return '已处理 $n 个勾选节点，模型报告如下：';
+  }
+
+  @override
+  String get researchComposeFailed => '整理请求失败';
+
+  @override
+  String get researchDeleteConfirm => '删除这条研究及其全部节点？';
+
+  @override
+  String get researchSourcesTitle => '引用来源';
 
   @override
   String get navTools => '工具';
-
-  @override
-  String get workflowNew => '新建工作流';
-
-  @override
-  String get workflowNewHint => '工作流 ID（字母、数字、- 、_）';
 
   @override
   String get navSettings => '设置';

@@ -1,8 +1,8 @@
 """Sync fastclaw's next-export snapshot into the app as ONE zip asset.
 
-Route A of the bundled-webui plan: zips fastclaw/web/out ->
+Route A of the bundled-webui plan: zips fluctio/web/out ->
 assets/webui.zip, excluding the whiteboard bundle (excalidraw, ~14MB)
-that wiki/workflows never load. One zip instead of 900+ loose assets —
+that wiki/research never load. One zip instead of 900+ loose assets —
 Flutter's directory assets don't recurse, and a single deflated entry
 keeps the APK delta small. Run after building fastclaw's web.
 

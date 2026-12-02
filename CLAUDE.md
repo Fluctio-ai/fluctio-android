@@ -29,15 +29,15 @@ export PUB_HOSTED_URL=https://pub.flutter-io.cn FLUTTER_STORAGE_BASE_URL=https:/
 
 ## 架构大图
 
-**认证**（`lib/auth/` + `lib/api/api_client.dart`）：`AuthController` 是状态机（loading / needSetup / loggedOut / loggedIn），`main()` 在首帧前 await `restore()`（prefs 读地址 → Keystore 读 sid → `/api/me` 探测；网络失败保持乐观登录态，仅显式 401 吊销）。Auth 必须用自己的 Dio——`apiClientProvider` watch 本控制器，互读即成 Riverpod 循环依赖。业务 Dio 由 interceptor 盖 `fluctio_session` cookie，任何 401 触发全局回登录（登录调用自身的 401 是表单错误，由 `onUnauthorized` 的空 session 判断豁免）。
+**认证**（`lib/auth/` + `lib/api/api_client.dart`）：`AuthController` 是状态机（loading / needSetup / loggedOut / loggedIn），`main()` 在首帧后触发 `restore()`（prefs 读地址 → Keystore 读 sid → 立即乐观进登录态，`/api/me` 后台探测；网络失败保持登录态，仅显式 401 吊销）。Auth 必须用自己的 Dio——`apiClientProvider` watch 本控制器，互读即成 Riverpod 循环依赖。业务 Dio 由 interceptor 盖 `fluctio_session` cookie，任何 401 触发全局回登录（登录调用自身的 401 是表单错误，由 `onUnauthorized` 的空 session 判断豁免）。
 
 **Chat 流式**（`lib/api/sse.dart` + `lib/chat/`）：线协议见契约 §4（`id:<seq>` + `data:{...}`，30s `: ping`）。核心不变量：**断连≠Stop**——turn 在服务端 detached 继续跑（45min 上限），UI 用 `GET /api/chat/subscribe?since=<seq>` 重锚，绝不因网络断开把 UI 置"已停止"。`chat_engine.dart` 的 `TurnPhase`（idle/sending/streaming/reconnecting/stopping）与 `UiEntry` sealed 层级（User/Assistant/Tool/Notice）是 transcript 的单一模型；seq 锚点驱动 `#seq-N` 深链（日记 segment chips → 精确消息）。ChatPage 经 `routeObserver`（挂 ShellRoute 的内层 Navigator）感知返回前台并重锚在飞 turn。
 
-**WebView 降级 Route A**（`lib/webview/`）：昂贵 web 功能不重写，嵌 web app。`tool/sync_webui.py` 把 `D:\codes\fluctio\web\out` 打成单 zip（排除 excalidraw ~14MB）→ `assets/webui.zip`；`LocalWebServer` 起 loopback HttpServer 伺服解压产物（WebView 秒开、无自签 TLS），并把 `/api/*` 代理到 gateway（带 cookie）；无快照时回退线上 baseUrl + cookie 注入。`web_container.dart` 的 `WebRoutes` 唯一登记合法内嵌路由——web 侧重命名只断这一处；`path` 必须根相对。当前仅 workflow 编辑器与 workspace html 预览两个调用点（wiki/笔记已是原生）。
+**WebView 降级 Route A**（`lib/webview/`）：昂贵 web 功能不重写，嵌 web app。`tool/sync_webui.py` 把 `D:\codes\fluctio\web\out` 打成单 zip（排除 excalidraw ~14MB）→ `assets/webui.zip`；`LocalWebServer` 起 loopback HttpServer 伺服解压产物（WebView 秒开、无自签 TLS），并把 `/api/*` 代理到 gateway（带 cookie）；无快照时回退线上 baseUrl + cookie 注入。`web_container.dart` 的 `WebRoutes` 唯一登记合法内嵌路由——web 侧重命名只断这一处；`path` 必须根相对。当前仅 workspace html 预览一个调用点（wiki/笔记/研究已是原生）。
 
-**导航壳**（`lib/router.dart` + `lib/pages/app_shell.dart`）：web parity，**无底部 tab**——`/` 就是新对话页（对应 web `/agents/<id>/chat/`），其余全部从抽屉（手机）或常驻左侧栏（宽屏，`ui/breakpoints.dart hasPermanentSidebar`，master-detail 见 `ui/master_detail.dart`）进入。单个 `ShellRoute` 包全部路由：侧栏实例跨导航存活、双击返回退出守卫在壳上（`/setup`、`/workflow` 是 bare path 不守卫——workflow 编辑器需要全宽）。
+**导航壳**（`lib/router.dart` + `lib/pages/app_shell.dart`）：web parity，**无底部 tab**——`/` 就是对话页（对应 web `/agents/<id>/chat/`；冷启动恢复上次会话，无记录时新对话），其余全部从抽屉（手机）或常驻左侧栏（宽屏，`ui/breakpoints.dart hasPermanentSidebar`，master-detail 见 `ui/master_detail.dart`）进入。单个 `ShellRoute` 包全部路由：侧栏实例跨导航存活、双击返回退出守卫在壳上（`/setup`、`/research` 是 bare path 不守卫——研究画布需要全宽）。
 
-**功能模块**：`lib/kb/`（文章/灵感/待办/书签/卡片/日记/笔记，repo+model 分层）；`lib/wiki/`（原生 wiki 模块，含图谱力导仿真 `force_sim.dart`）；`lib/files/`（agent 文件 / workspace 文件 / 媒体查看、进度轮询与代理）；`lib/share/`（接收他端分享 → `/share-target` 目的地选择器，可冷启动消费）；`lib/todo/`（本地通知提醒，provider 挂 root 生命周期）；`lib/update/`（GitHub Release 检查更新，自带裸 Dio——不同信任域：不盖 session cookie、不触发全局 401 副作用）。
+**功能模块**：`lib/kb/`（文章/灵感/待办/书签/卡片/日记/笔记，repo+model 分层）；`lib/research/`（原生研究：列表 + 大纲层级导航 + 2s 轮询 + 停止/重跑/追问/整理入库，repo+model 分层）；`lib/wiki/`（原生 wiki 模块，含图谱力导仿真 `force_sim.dart`）；`lib/files/`（agent 文件 / workspace 文件 / 媒体查看、进度轮询与代理）；`lib/share/`（接收他端分享 → `/share-target` 目的地选择器，可冷启动消费）；`lib/todo/`（本地通知提醒，provider 挂 root 生命周期）；`lib/update/`（GitHub Release 检查更新，自带裸 Dio——不同信任域：不盖 session cookie、不触发全局 401 副作用）。
 
 **缓存**（`lib/cache/chat_cache.dart`）：SQLite 轻缓存（会话列表 + 每会话近期消息，存渲染后条目形状，命中即 1:1 重建），流式内容不落缓存；schema 版本 3。
 

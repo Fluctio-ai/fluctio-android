@@ -4,10 +4,80 @@
   "navChat": "对话",
   "navKnowledge": "知识库",
   "navWiki": "Wiki",
-  "navWorkflow": "工作流",
+  "navResearch": "研究",
+  "researchNewPlaceholder": "输入要研究的问题…",
+  "researchCreate": "研究",
+  "researchEmpty": "还没有研究记录",
+  "researchNodesCount": "{n} 个节点",
+  "@researchNodesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchNotFound": "研究不存在或已被删除",
+  "researchNodeRunning": "正在检索与推理…",
+  "researchSourcesCount": "{n} 个引用来源",
+  "@researchSourcesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchDomainsCount": "{n} 域",
+  "@researchDomainsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchChildrenCount": "{n} 个子问题",
+  "@researchChildrenCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchPrevLevel": "上一级",
+  "researchNextLevel": "下一级",
+  "researchTopLevel": "已是顶级",
+  "researchNoNextLevel": "无子问题",
+  "researchNoChildren": "还没有子问题",
+  "researchFollowUpPlaceholder": "对此节点追问…",
+  "researchListError": "加载失败",
+  "researchStop": "停止",
+  "researchRetry": "重跑",
+  "researchCompose": "整理入库",
+  "researchComposeCheck": "勾选此节点（用于整理入库）",
+  "researchComposeTitle": "整理研究内容入库",
+  "researchComposeDesc": "已勾选 {n} 个节点。模型会按提问脉络整理成一篇内容，并调用知识库工具写入（默认存为新笔记）。",
+  "@researchComposeDesc": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchComposeInstructionPh": "附加要求（可选）：例如追加到某个已有笔记 / 提炼成待办 / 只保留结论…",
+  "researchComposeRun": "开始整理",
+  "researchComposeRunning": "正在整理并写入知识库…",
+  "researchComposeDone": "整理完成",
+  "researchComposeDoneDesc": "已处理 {n} 个勾选节点，模型报告如下：",
+  "@researchComposeDoneDesc": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "researchComposeFailed": "整理请求失败",
+  "researchDeleteConfirm": "删除这条研究及其全部节点？",
+  "researchSourcesTitle": "引用来源",
   "navTools": "工具",
-  "workflowNew": "新建工作流",
-  "workflowNewHint": "工作流 ID（字母、数字、- 、_）",
   "navSettings": "设置",
   "comingSoon": "此模块将在后续里程碑提供",
   "setupTitle": "连接你的 Fluctio",

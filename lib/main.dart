@@ -24,11 +24,10 @@ Future<void> main() async {
   // dispatcher runs in a headless engine — it must be registered before
   // runApp, and nothing in it may touch this container.
   await Workmanager().initialize(notificationPollDispatcher);
-  // Restore (prefs → Keystore → /api/me probe) starts right after runApp,
-  // concurrently with the first frame: the router parks on /boot (the
-  // animated mark) while the probe is in flight, then redirects on the
-  // resolved auth state — no wrong-screen flash, and the wait is visible
-  // instead of a dead static splash.
+  // Restore (prefs → Keystore → optimistic session) starts right after
+  // runApp, concurrently with the first frame: the router parks on /boot
+  // (the animated mark) only while the local reads complete, then
+  // redirects on the held session; the /api/me probe runs behind the UI.
   final container = ProviderContainer();
   runApp(UncontrolledProviderScope(container: container, child: const FluctioApp()));
   unawaited(container.read(authControllerProvider.notifier).restore());

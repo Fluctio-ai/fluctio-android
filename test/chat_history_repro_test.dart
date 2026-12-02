@@ -53,11 +53,11 @@ class _MemConfigStore extends ConfigStore {
 }
 
 /// Conversation-entry regression suite for the "bubbles vanished"
-/// symptom class: a fresh conversation on entry (web parity), full
-/// transcripts when (re-)entering an existing session, and transcripts
-/// surviving a chatStoreProvider rebuild (any agentsProvider state
-/// write — agent switch, reload), which used to wipe engines and kill
-/// subscribe forever.
+/// symptom class: relaunch restores the remembered session (a killed
+/// process lands back where it was), full transcripts when (re-)entering
+/// an existing session, and transcripts surviving a chatStoreProvider
+/// rebuild (any agentsProvider state write — agent switch, reload),
+/// which used to wipe engines and kill subscribe forever.
 void main() {
   SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
 
@@ -145,15 +145,19 @@ void main() {
     addTearDown(() => server.close(force: true));
   });
 
-  test('entry opens a fresh conversation, not the remembered session', () async {
+  test('entry restores the remembered session (killed-process relaunch)', () async {
     final chat = container.read(chatStoreProvider.notifier);
     await container.read(agentsProvider.notifier).load();
     await until('active', () => container.read(chatStoreProvider).activeKey != null);
+    await until('history', () {
+      final active = container.read(chatStoreProvider).active;
+      return active != null && !active.historyLoading;
+    });
 
     final store = container.read(chatStoreProvider);
-    expect(store.activeSessionId, isNot('s-old'),
-        reason: 'entry must land on a new conversation (web /agents/<id>/chat/ parity)');
-    expect(store.active!.entries, isEmpty);
+    expect(store.activeSessionId, 's-old',
+        reason: 'relaunch must reopen the last session (no fresh-chat reset)');
+    expect(store.active!.entries.whereType<UserEntry>().map((e) => e.text), ['q1']);
     expect(chat, isNotNull);
   }, timeout: const Timeout(Duration(seconds: 20)));
 

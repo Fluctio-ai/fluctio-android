@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Manual theme setting (system / light / dark), persisted — the app no
 /// longer silently follows the device; the WebView container honors it
-/// too (document-start dark-class injection), so wiki/workflow — graph
+/// too (document-start dark-class injection), so wiki/research — graph
 /// canvases included — render in the chosen theme from the first frame.
 final themeModeProvider =
     NotifierProvider<ThemeModeController, ThemeMode>(ThemeModeController.new);

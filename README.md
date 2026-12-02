@@ -5,7 +5,7 @@ fluctio (FastClaw) 的 Android 客户端。Flutter 编写，对接自部署 gate
 - 需求/决策/排期见部署仓 `specs/android-app/`（REQ / ADR / TICKETS）
 - API 契约：[docs/api/API.md](docs/api/API.md) —— 唯一事实源，端点失配先改契约再改码
 - 目标：minSdk 24 / targetSdk 36；zh/en 双语；深浅色；设计复刻 web 青色轴（surge cyan）
-- 昂贵 web 功能（白板/图谱/Workflow 编辑器/mermaid/诊断页）走通用 WebView 降级容器
+- 昂贵 web 功能（白板/图谱/mermaid/诊断页）走通用 WebView 降级容器
 
 ## 开发
 

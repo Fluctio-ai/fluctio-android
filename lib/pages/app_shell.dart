@@ -10,7 +10,7 @@ import 'app_drawer.dart';
 
 /// Adaptive navigation shell (web app-shell.tsx parity): on wide layouts
 /// every authenticated page renders next to the permanent left sidebar —
-/// chat, the tools pages, wiki, workflow, settings all keep the same
+/// chat, the tools pages, wiki, research, settings all keep the same
 /// navigation surface, like the web PC layout. On phones the shell is a
 /// pass-through and pages keep their modal drawers.
 ///
@@ -35,12 +35,8 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  /// Pages that never want the shell chrome — web BARE_PATHS parity, plus
-  /// /workflow on wide layouts: the embedded web editor needs ~1220 CSS px
-  /// (list pane + canvas + properties); 1280 − 300 sidebar = 980 overflows
-  /// BOTH edges (the page centers its over-wide content), so the editor
-  /// takes the full width and navigation is the back arrow.
-  static const _barePaths = ['/setup', '/workflow'];
+  /// Pages that never want the shell chrome — web BARE_PATHS parity.
+  static const _barePaths = ['/setup'];
 
   DateTime? _lastBackAt;
 

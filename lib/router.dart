@@ -17,13 +17,14 @@ import 'pages/kb/flash_page.dart';
 import 'pages/kb/notes_page.dart';
 import 'pages/kb/todos_page.dart';
 import 'pages/profile_page.dart';
+import 'pages/research/research_detail_page.dart';
+import 'pages/research/research_list_page.dart';
 import 'pages/session_list_page.dart';
 import 'pages/setup_page.dart';
 import 'pages/share_target_page.dart';
 import 'pages/wiki/wiki_graph_page.dart';
 import 'pages/wiki/wiki_home_page.dart';
 import 'pages/wiki/wiki_page_detail.dart';
-import 'pages/workflow_page.dart';
 
 /// Page-route observer — ChatPage subscribes as RouteAware so a pop
 /// back onto the chat surface (from todos / wiki / any pushed page)
@@ -32,9 +33,10 @@ import 'pages/workflow_page.dart';
 final routeObserver = RouteObserver<PageRoute<void>>();
 
 /// Web-parity navigation: no bottom bar — the chat surface IS the app
-/// root (a fresh conversation, like `/agents/<id>/chat/`), everything
+/// root (the mobile take on `/agents/<id>/chat/`, reopening the last
+/// session on cold start), everything
 /// else is reached from the drawer (knowledge entries, projects, chat
-/// history) or pushed from there (wiki / workflow / settings). The
+/// history) or pushed from there (wiki / research / settings). The
 /// redirect gates everything on the auth state machine; `/setup`
 /// (address + login) sits outside.
 final routerProvider = Provider<GoRouter>((ref) {
@@ -121,8 +123,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               KbDiaryPage(initialDate: state.uri.queryParameters['date']),
         ),
       ]),
-      // Native wiki module (list tabs → preview → graph); the old
-      // WebView container kept only the workflow surface.
+      // Native wiki module (list tabs → preview → graph).
       GoRoute(path: '/wiki', builder: (_, _) => const WikiHomePage(), routes: [
         GoRoute(
           path: 'graph',
@@ -135,7 +136,13 @@ final routerProvider = Provider<GoRouter>((ref) {
               WikiPageDetail(pageId: state.pathParameters['pid'] ?? ''),
         ),
       ]),
-      GoRoute(path: '/workflow', builder: (_, _) => const WorkflowPage()),
+      GoRoute(path: '/research', builder: (_, _) => const ResearchListPage(), routes: [
+        GoRoute(
+          path: ':rid',
+          builder: (_, state) =>
+              ResearchDetailPage(rid: state.pathParameters['rid'] ?? ''),
+        ),
+      ]),
       // Inbound-share destination picker (pushed; back = cancel).
       GoRoute(
           path: '/share-target', builder: (_, _) => const ShareTargetPage()),

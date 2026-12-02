@@ -332,7 +332,7 @@ class ChatStoreController extends Notifier<ChatStore> {
     _everBuilt = true;
     ref.listen(agentsProvider, (prev, next) {
       if (next.selectedId != null && next.selectedId != prev?.selectedId) {
-        _openFresh(next.selectedId!);
+        _openRemembered(next.selectedId!);
       }
     });
     ref.listen(authControllerProvider.select((s) => s.status), (prev, next) {
@@ -354,14 +354,15 @@ class ChatStoreController extends Notifier<ChatStore> {
       if (parts != null) _ensureSubscribe(parts.agentId, parts.sessionId);
       return prev;
     }
-    // First build / agent switch: land on a fresh conversation like the
-    // web agent home (/agents/<id>/chat/), not the remembered session.
+    // First build / agent switch: reopen the last session the user had
+    // on this agent — a process killed in the background must land back
+    // where it was (the SQLite cache makes the first paint instant).
     // Deferred to a microtask — openSession's first act is a synchronous
     // state write, and writes during build are discarded by Riverpod
     // (the lazy-build catch-up race this class keeps re-learning).
     final agentId = readyAgentId;
     scheduleMicrotask(() {
-      if (ref.mounted) _openFresh(agentId);
+      if (ref.mounted) _openRemembered(agentId);
     });
     return prev;
   }
@@ -371,10 +372,25 @@ class ChatStoreController extends Notifier<ChatStore> {
   ChatEngine _engineFor(String agentId, String sessionId) =>
       _engines[sessionKeyOf(agentId, sessionId)] ??= ChatEngine();
 
-  /// Web parity: landing on an agent (startup, agent switch) opens a
-  /// fresh conversation — the mobile take on `/agents/<id>/chat/`.
+  /// Reopen the remembered session for this agent — the prefs slot is
+  /// written by every [openSession]; empty (first run / cleared) falls
+  /// through to a fresh conversation.
+  Future<void> _openRemembered(String agentId) async {
+    final remembered = await ref.read(configStoreProvider).chatSession(agentId);
+    if (!ref.mounted || ref.read(agentsProvider).selectedId != agentId) return;
+    // A deep link / explicit open may have landed while the prefs read
+    // was in flight — the first opener owns the agent, don't yank it.
+    if (state.activeAgentId == agentId) return;
+    if (remembered.isEmpty) {
+      await _openFresh(agentId);
+    } else {
+      await openSession(agentId, remembered);
+    }
+  }
+
+  /// Fallback when the agent has no remembered session yet.
   Future<void> _openFresh(String agentId) async {
-    await openSession(agentId, _generateSessionKey());
+    await openSession(agentId, _generateSessionKey(), fresh: true);
   }
 
   /// New session keys follow the web convention `s-<millis>-<rand>`
@@ -385,7 +401,11 @@ class ChatStoreController extends Notifier<ChatStore> {
     return 's-${DateTime.now().millisecondsSinceEpoch}-$suffix';
   }
 
-  Future<void> openSession(String agentId, String sessionId) async {
+  /// Opens [sessionId]; [fresh] marks a just-minted key with no server
+  /// row yet — it skips the history round trip so the dashboard paints
+  /// immediately (and an offline start never sits on the skeleton for
+  /// the full request timeout).
+  Future<void> openSession(String agentId, String sessionId, {bool fresh = false}) async {
     final key = sessionKeyOf(agentId, sessionId);
     if (state.activeKey == key) return;
     _stopSubscribe();
@@ -397,24 +417,29 @@ class ChatStoreController extends Notifier<ChatStore> {
     if (!ref.mounted) return;
     final engine = _engineFor(agentId, sessionId);
     if (_opened.add(key)) {
-      engine.beginHistoryLoad();
-      _markDirty(key);
-      _publish();
-      try {
-        final page = await ref.read(chatRepoProvider).history(agentId, sessionId);
-        engine.loadHistory(page, older: false);
-      } catch (_) {
-        // Offline (ticket 11): render the cached recent messages instead
-        // of an error wall; the cache note explains it's not live data.
+      if (fresh) {
+        _markDirty(key);
+        _publish();
+      } else {
+        engine.beginHistoryLoad();
+        _markDirty(key);
+        _publish();
         try {
-          final cached = await ChatCache.instance().then((c) => c.loadMessages(agentId, sessionId));
-          engine.loadCachedMessages(cached);
+          final page = await ref.read(chatRepoProvider).history(agentId, sessionId);
+          engine.loadHistory(page, older: false);
         } catch (_) {
-          engine.addLocalNotice(NoticeKind.historyError, '', NoticeTone.error);
+          // Offline (ticket 11): render the cached recent messages instead
+          // of an error wall; the cache note explains it's not live data.
+          try {
+            final cached = await ChatCache.instance().then((c) => c.loadMessages(agentId, sessionId));
+            engine.loadCachedMessages(cached);
+          } catch (_) {
+            engine.addLocalNotice(NoticeKind.historyError, '', NoticeTone.error);
+          }
         }
+        _markDirty(key);
+        _publish();
       }
-      _markDirty(key);
-      _publish();
     }
     _startSubscribe(agentId, sessionId);
   }
@@ -423,7 +448,7 @@ class ChatStoreController extends Notifier<ChatStore> {
     final agentId = ref.read(agentsProvider).selectedId;
     if (agentId == null) return '';
     final key = _generateSessionKey();
-    await openSession(agentId, key);
+    await openSession(agentId, key, fresh: true);
     return key;
   }
 
@@ -436,7 +461,7 @@ class ChatStoreController extends Notifier<ChatStore> {
     if (agentId == null) return '';
     final key = _generateSessionKey();
     _pendingProject[sessionKeyOf(agentId, key)] = projectId;
-    await openSession(agentId, key);
+    await openSession(agentId, key, fresh: true);
     return key;
   }
 

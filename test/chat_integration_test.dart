@@ -304,9 +304,10 @@ void main() {
     });
 
     final s = container.read(chatStoreProvider).chats[key]!;
-    // The seq anchor is a mixed-space high-water mark: the boot baseline
-    // pushed it to 10 and a re-sync never walks it back.
-    expect(s.lastSeq, 10);
+    // The fresh-session boot skips history (no server row exists), so the
+    // late reply's own seq is the high-water mark; a re-sync never walks
+    // it back.
+    expect(s.lastSeq, 7);
     expect(s.phase, TurnPhase.idle);
   }, timeout: const Timeout(Duration(seconds: 20)));
 

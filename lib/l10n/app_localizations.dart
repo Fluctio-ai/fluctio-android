@@ -122,29 +122,197 @@ abstract class AppLocalizations {
   /// **'Wiki'**
   String get navWiki;
 
-  /// No description provided for @navWorkflow.
+  /// No description provided for @navResearch.
   ///
   /// In zh, this message translates to:
-  /// **'工作流'**
-  String get navWorkflow;
+  /// **'研究'**
+  String get navResearch;
+
+  /// No description provided for @researchNewPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入要研究的问题…'**
+  String get researchNewPlaceholder;
+
+  /// No description provided for @researchCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'研究'**
+  String get researchCreate;
+
+  /// No description provided for @researchEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有研究记录'**
+  String get researchEmpty;
+
+  /// No description provided for @researchNodesCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个节点'**
+  String researchNodesCount(int n);
+
+  /// No description provided for @researchNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'研究不存在或已被删除'**
+  String get researchNotFound;
+
+  /// No description provided for @researchNodeRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检索与推理…'**
+  String get researchNodeRunning;
+
+  /// No description provided for @researchSourcesCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个引用来源'**
+  String researchSourcesCount(int n);
+
+  /// No description provided for @researchDomainsCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 域'**
+  String researchDomainsCount(int n);
+
+  /// No description provided for @researchChildrenCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个子问题'**
+  String researchChildrenCount(int n);
+
+  /// No description provided for @researchPrevLevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一级'**
+  String get researchPrevLevel;
+
+  /// No description provided for @researchNextLevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一级'**
+  String get researchNextLevel;
+
+  /// No description provided for @researchTopLevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'已是顶级'**
+  String get researchTopLevel;
+
+  /// No description provided for @researchNoNextLevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'无子问题'**
+  String get researchNoNextLevel;
+
+  /// No description provided for @researchNoChildren.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有子问题'**
+  String get researchNoChildren;
+
+  /// No description provided for @researchFollowUpPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'对此节点追问…'**
+  String get researchFollowUpPlaceholder;
+
+  /// No description provided for @researchListError.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载失败'**
+  String get researchListError;
+
+  /// No description provided for @researchStop.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get researchStop;
+
+  /// No description provided for @researchRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重跑'**
+  String get researchRetry;
+
+  /// No description provided for @researchCompose.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理入库'**
+  String get researchCompose;
+
+  /// No description provided for @researchComposeCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选此节点（用于整理入库）'**
+  String get researchComposeCheck;
+
+  /// No description provided for @researchComposeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理研究内容入库'**
+  String get researchComposeTitle;
+
+  /// No description provided for @researchComposeDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'已勾选 {n} 个节点。模型会按提问脉络整理成一篇内容，并调用知识库工具写入（默认存为新笔记）。'**
+  String researchComposeDesc(int n);
+
+  /// No description provided for @researchComposeInstructionPh.
+  ///
+  /// In zh, this message translates to:
+  /// **'附加要求（可选）：例如追加到某个已有笔记 / 提炼成待办 / 只保留结论…'**
+  String get researchComposeInstructionPh;
+
+  /// No description provided for @researchComposeRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始整理'**
+  String get researchComposeRun;
+
+  /// No description provided for @researchComposeRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在整理并写入知识库…'**
+  String get researchComposeRunning;
+
+  /// No description provided for @researchComposeDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理完成'**
+  String get researchComposeDone;
+
+  /// No description provided for @researchComposeDoneDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'已处理 {n} 个勾选节点，模型报告如下：'**
+  String researchComposeDoneDesc(int n);
+
+  /// No description provided for @researchComposeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理请求失败'**
+  String get researchComposeFailed;
+
+  /// No description provided for @researchDeleteConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除这条研究及其全部节点？'**
+  String get researchDeleteConfirm;
+
+  /// No description provided for @researchSourcesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'引用来源'**
+  String get researchSourcesTitle;
 
   /// No description provided for @navTools.
   ///
   /// In zh, this message translates to:
   /// **'工具'**
   String get navTools;
-
-  /// No description provided for @workflowNew.
-  ///
-  /// In zh, this message translates to:
-  /// **'新建工作流'**
-  String get workflowNew;
-
-  /// No description provided for @workflowNewHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'工作流 ID（字母、数字、- 、_）'**
-  String get workflowNewHint;
 
   /// No description provided for @navSettings.
   ///

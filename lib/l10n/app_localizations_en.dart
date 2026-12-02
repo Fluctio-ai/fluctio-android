@@ -22,16 +22,139 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navWiki => 'Wiki';
 
   @override
-  String get navWorkflow => 'Workflows';
+  String get navResearch => 'Research';
+
+  @override
+  String get researchNewPlaceholder => 'Enter a question to research…';
+
+  @override
+  String get researchCreate => 'Research';
+
+  @override
+  String get researchEmpty => 'No research yet';
+
+  @override
+  String researchNodesCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n nodes',
+      one: '1 node',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get researchNotFound => 'Research not found or deleted';
+
+  @override
+  String get researchNodeRunning => 'Searching and reasoning…';
+
+  @override
+  String researchSourcesCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n sources',
+      one: '1 source',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String researchDomainsCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n domains',
+      one: '1 domain',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String researchChildrenCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n follow-ups',
+      one: '1 follow-up',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get researchPrevLevel => 'Up one level';
+
+  @override
+  String get researchNextLevel => 'Next level';
+
+  @override
+  String get researchTopLevel => 'Top level';
+
+  @override
+  String get researchNoNextLevel => 'No follow-ups';
+
+  @override
+  String get researchNoChildren => 'No follow-ups yet';
+
+  @override
+  String get researchFollowUpPlaceholder => 'Ask a follow-up on this node…';
+
+  @override
+  String get researchListError => 'Failed to load';
+
+  @override
+  String get researchStop => 'Stop';
+
+  @override
+  String get researchRetry => 'Retry';
+
+  @override
+  String get researchCompose => 'Organize & save';
+
+  @override
+  String get researchComposeCheck => 'Select this node for organize-and-save';
+
+  @override
+  String get researchComposeTitle =>
+      'Organize research into the knowledge base';
+
+  @override
+  String researchComposeDesc(int n) {
+    return '$n node(s) selected. The model organizes them along the question threads and writes the result through its KB tools (a new note by default).';
+  }
+
+  @override
+  String get researchComposeInstructionPh =>
+      'Optional instruction: append to an existing note / extract todos / conclusions only…';
+
+  @override
+  String get researchComposeRun => 'Organize';
+
+  @override
+  String get researchComposeRunning =>
+      'Organizing and writing to the knowledge base…';
+
+  @override
+  String get researchComposeDone => 'Organized';
+
+  @override
+  String researchComposeDoneDesc(int n) {
+    return '$n selected node(s) processed. The model reported:';
+  }
+
+  @override
+  String get researchComposeFailed => 'Organize request failed';
+
+  @override
+  String get researchDeleteConfirm => 'Delete this research and all its nodes?';
+
+  @override
+  String get researchSourcesTitle => 'Sources';
 
   @override
   String get navTools => 'Tools';
-
-  @override
-  String get workflowNew => 'New workflow';
-
-  @override
-  String get workflowNewHint => 'Workflow id (letters, digits, - and _)';
 
   @override
   String get navSettings => 'Settings';

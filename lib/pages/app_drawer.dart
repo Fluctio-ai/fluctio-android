@@ -20,7 +20,7 @@ import 'chat/chat_image.dart';
 import 'chat/panels.dart';
 
 /// Drawer mirroring the web agent sidebar (app-sidebar.tsx): agent
-/// header, 智能体 group (new chat / workflow), 知识库 tile grid, expandable
+/// header, 智能体 group (new chat), 工具 tile grid, expandable
 /// 项目 with their child chats, 对话 (loose chats) with a see-all link,
 /// and 设置 in the footer. One navigation surface instead of the old
 /// bottom tab bar.
@@ -87,8 +87,8 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                   SectionHeader(l.drawerGroupAgent, padding: _sectionLabelPadding),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.xs),
-                    // Full-width tile — the workflow shortcut moved into
-                    // the tools grid below (user layout request).
+                    // Full-width tile — the shortcuts live in the tools
+                    // grid below (user layout request).
                     child: _ActionTile(
                       icon: LucideIcons.plus,
                       label: l.chatNew,
@@ -419,8 +419,8 @@ class _ActionTile extends StatelessWidget {
 }
 
 /// Tools 3-column tile grid — the drawer take on the web NavKnowledge
-/// grid (nav-knowledge.tsx) plus the workflow entry (user layout
-/// request): one entry per view, no intermediate hub page.
+/// grid (nav-knowledge.tsx) plus the research entry: one entry per view,
+/// no intermediate hub page.
 class _KbGrid extends StatelessWidget {
   const _KbGrid({required this.onTapNamed});
 
@@ -441,7 +441,7 @@ class _KbGrid extends StatelessWidget {
       (l.kbBookmarks, LucideIcons.bookmark, '/kb/bookmarks'),
       (l.kbCards, LucideIcons.layers, '/kb/cards'),
       (l.kbWiki, LucideIcons.bookMarked, '/wiki'),
-      (l.navWorkflow, LucideIcons.workflow, '/workflow'),
+      (l.navResearch, LucideIcons.telescope, '/research'),
     ];
     Widget tileAt(int j) => _KbTile(label: entries[j].$1, icon: entries[j].$2, onTap: () {
           if (entries[j].$3.isEmpty) {

@@ -186,6 +186,17 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.secondary,
+        // One compact input rhythm across search / edit / research: match
+        // the chat composer's 10px vertical padding (composer.dart) so
+        // every field sits at the same height; the root TextScaler grows
+        // the text (and therefore the field) with the font tier.
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.md, vertical: 10),
+        prefixIconConstraints:
+            const BoxConstraints(minWidth: 36, minHeight: 36),
+        suffixIconConstraints:
+            const BoxConstraints(minWidth: 36, minHeight: 36),
         border: OutlineInputBorder(borderRadius: AppRadius.controlBorder, borderSide: BorderSide(color: colors.border)),
         enabledBorder: OutlineInputBorder(borderRadius: AppRadius.controlBorder, borderSide: BorderSide(color: colors.border)),
         focusedBorder: OutlineInputBorder(borderRadius: AppRadius.controlBorder, borderSide: BorderSide(color: colors.ring, width: 1.5)),

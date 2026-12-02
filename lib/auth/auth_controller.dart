@@ -71,8 +71,11 @@ class AuthController extends Notifier<AuthState> {
 
   /// Cold-start restore: address from prefs, session id from the Keystore,
   /// then a live `/api/me` probe to tell "still valid" from "revoked".
-  /// A network failure keeps the optimistic logged-in state — opening the
-  /// app on a plane must not log you out; only an explicit 401 revokes.
+  /// The probe never gates the first frame: a held sid enters the
+  /// optimistic logged-in state immediately and the probe runs behind it —
+  /// a process killed in the background must reopen straight onto the
+  /// app, not a boot loader. Only an explicit 401 revokes; network
+  /// failures keep the session (opening on a plane must not log you out).
   Future<void> restore() async {
     final config = ref.read(configStoreProvider);
     final baseUrl = await config.baseUrl();
@@ -86,9 +89,15 @@ class AuthController extends Notifier<AuthState> {
       state = AuthState.loggedOut(baseUrl: baseUrl, allowSelfSigned: allowSelfSigned);
       return;
     }
-    state = AuthState.loading(baseUrl: baseUrl, allowSelfSigned: allowSelfSigned, sid: sid);
+    state = AuthState.loggedIn(
+      baseUrl: baseUrl,
+      allowSelfSigned: allowSelfSigned,
+      sid: sid,
+    );
     try {
       final res = await _authClient().get('/api/me');
+      // A re-login / logout while the probe was in flight owns the state.
+      if (!ref.mounted || state.sid != sid || state.status != AuthStatus.loggedIn) return;
       state = AuthState.loggedIn(
         baseUrl: baseUrl,
         allowSelfSigned: allowSelfSigned,
@@ -96,14 +105,15 @@ class AuthController extends Notifier<AuthState> {
         user: res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null,
       );
     } catch (e) {
-      final revoked = e is DioException && e.response?.statusCode == 401;
-      if (revoked) {
+      if (!ref.mounted || state.sid != sid || state.status != AuthStatus.loggedIn) return;
+      if (e is DioException && e.response?.statusCode == 401) {
         await ref.read(credentialsStoreProvider).clear();
-        state = AuthState.loggedOut(baseUrl: baseUrl, allowSelfSigned: allowSelfSigned);
-      } else {
-        // Offline / server down: keep the session, re-probe on real use.
-        state = AuthState.loggedIn(baseUrl: baseUrl, allowSelfSigned: allowSelfSigned, sid: sid);
+        if (ref.mounted && state.sid == sid) {
+          state = AuthState.loggedOut(baseUrl: baseUrl, allowSelfSigned: allowSelfSigned);
+        }
       }
+      // Offline / server down: keep the optimistic session; real calls
+      // re-probe, and a 401 anywhere else still logs out globally.
     }
   }
 
