@@ -149,6 +149,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// method below persists it once the row lands.
   final Map<String, bool> _chatOnlyLocal = {};
 
+  /// Per-send thinking switch (web thinkingEnabled parity,
+  /// chat-screen.tsx:1581): page-level component state only — unlike
+  /// chatOnly it never touches the session row or local storage, so a
+  /// reload/session-switch returns to the default ON.
+  bool _thinkingEnabled = true;
+
   /// Chat-only toggle inside the composer — optimistic flip, any time.
   Future<void> _toggleChatOnly(BuildContext context, bool on) async {
     final key = ref.read(chatStoreProvider).activeKey;
@@ -359,7 +365,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     ref.read(chatStoreProvider.notifier).send(text,
         images: List.of(_pendingImages),
         attachments: List.of(_pendingFiles),
-        chatOnly: pendingOnly);
+        chatOnly: pendingOnly,
+        thinking: _thinkingEnabled);
     _input.clear();
     setState(() {
       _pendingImages.clear();
@@ -603,9 +610,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         pendingImages: _pendingImages,
                         pendingFiles: _pendingFiles,
                         chatOnly: chatOnly,
+                        thinkingEnabled: _thinkingEnabled,
                         readOnly: readOnly,
                         readOnlyChannel: activeSession?.channel ?? '',
                         onToggleChatOnly: (on) => _toggleChatOnly(context, on),
+                        onToggleThinking: (on) =>
+                            setState(() => _thinkingEnabled = on),
                         onChanged: () => setState(() {}),
                         onPickAttachments: _pickAttachments,
                         onRemoveImage: (i) => setState(() => _pendingImages.removeAt(i)),

@@ -22,9 +22,11 @@ class Composer extends StatelessWidget {
     required this.pendingImages,
     required this.pendingFiles,
     required this.chatOnly,
+    required this.thinkingEnabled,
     required this.readOnly,
     required this.readOnlyChannel,
     required this.onToggleChatOnly,
+    required this.onToggleThinking,
     required this.onChanged,
     required this.onPickAttachments,
     required this.onRemoveImage,
@@ -43,6 +45,12 @@ class Composer extends StatelessWidget {
   /// LLM); toggled in-place like the web composer.
   final bool chatOnly;
 
+  /// Per-send thinking switch (web thinkingEnabled parity,
+  /// chat-screen.tsx:1581): page-level state owned by ChatPage, default
+  /// ON, never persisted — a reload/session-switch returns to the
+  /// default. Only an explicit OFF rides the wire (params.thinking=false).
+  final bool thinkingEnabled;
+
   /// Open session runs on a non-web channel (IM, heartbeat, …) — the
   /// app can't deliver into the originating channel, so input/attach/
   /// toggle go inert and only the read-only-safe slash commands still
@@ -55,6 +63,7 @@ class Composer extends StatelessWidget {
   /// 来自 WeChat 渠道"). Ignored when [readOnly] is false.
   final String readOnlyChannel;
   final ValueChanged<bool> onToggleChatOnly;
+  final ValueChanged<bool> onToggleThinking;
   final VoidCallback onChanged;
   final VoidCallback onPickAttachments;
   final void Function(int index) onRemoveImage;
@@ -68,6 +77,11 @@ class Composer extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
     final turnActive = state.turnActive;
+    // The brain chip pulses only while a turn waits for its first delta
+    // AND thinking is on — off means "suppress thinking", so there is
+    // nothing to announce (web thinking-blink parity).
+    final thinkingBlinking =
+        turnActive && state.awaitingFirstDelta && thinkingEnabled;
     final hasInput =
         controller.text.trim().isNotEmpty ||
         pendingImages.isNotEmpty ||
@@ -163,20 +177,23 @@ class Composer extends StatelessWidget {
                 const SizedBox(width: 8),
                 _ToolButton(
                   icon: LucideIcons.messageCircle,
-                  label: l.chatOnlyChip,
                   tooltip: l.chatOnlyMode,
                   toggled: chatOnly,
                   onTap: readOnly ? null : () => onToggleChatOnly(!chatOnly),
                 ),
-                // "Thinking…" while the turn runs but the first delta
-                // hasn't arrived — same 36px chip as the paperclip next
-                // to it, a brain glyph breathing on the typing loop
-                // (user call: the plain-text take read as message
-                // content; the icon chip reads as a status).
-                if (turnActive && state.awaitingFirstDelta) ...[
-                  const SizedBox(width: 8),
-                  _ThinkingBadge(hint: l.chatThinking),
-                ],
+                const SizedBox(width: 8),
+                // Always-on thinking switch (was a status-only badge
+                // shown only while awaiting the first delta). Tappable
+                // mid-turn too — the flip lands on the NEXT send.
+                _ToolButton(
+                  icon: LucideIcons.brain,
+                  tooltip: thinkingBlinking ? l.chatThinking : l.chatThinkingHint,
+                  toggled: thinkingEnabled,
+                  blinking: thinkingBlinking,
+                  onTap: readOnly
+                      ? null
+                      : () => onToggleThinking(!thinkingEnabled),
+                ),
                 const Spacer(),
                 _ActionButton(
                   turnActive: turnActive,
@@ -201,99 +218,31 @@ class Composer extends StatelessWidget {
 }
 
 /// 36px rounded-square outline button / chip (web tool-row style).
-class _ToolButton extends StatelessWidget {
+class _ToolButton extends StatefulWidget {
   const _ToolButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.label,
     this.toggled = false,
+    this.blinking = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
-  final String? label;
   final bool toggled;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = toggled
-        ? theme.colorScheme.primary
-        : theme.colorScheme.outline;
-    return Tooltip(
-      message: tooltip,
-      // Disabled must read inert — a full-strength control that does
-      // nothing looks broken (paperclip mid-turn).
-      child: Opacity(
-        opacity: onTap == null ? 0.4 : 1.0,
-        child: TactileScale(
-          enabled: onTap != null,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: AppRadius.controlBorder,
-            // Hit area ≥44 tall around the 36px visual — the tool row is
-            // a thumb-quick zone. The pad lives inside the InkWell's
-            // child so the gesture box covers it.
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-              child: Container(
-                height: 36,
-                // Equal horizontal padding with or without a label — the
-                // bare paperclip shouldn't collapse into a narrow strip.
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                  color: toggled ? theme.colorScheme.primaryContainer : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 16, color: color),
-                    if (label != null) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        label!,
-                        style: TextStyle(
-                          fontSize: AppType.caption,
-                          color: toggled
-                              ? theme.colorScheme.onPrimaryContainer
-                              : color,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Status-only twin of [_ToolButton]: the same 36px chip shape, but not
-/// a control — it carries the awaiting-first-delta "thinking" state as
-/// the whole chip (1px cyan border + brain glyph) blinking together on
-/// the 1.4s typing loop (user calls 2026-11-24: the sweeping light arc
-/// never read; a chip-wide pulse is visible at a glance). Cyan is what
-/// tells it apart from the grey paperclip/chip next to it. Reduced
-/// motion rests at full opacity.
-class _ThinkingBadge extends StatefulWidget {
-  const _ThinkingBadge({required this.hint});
-
-  /// Long-press tooltip ("Thinking…") — the state stays legible without
-  /// on-screen text.
-  final String hint;
+  /// Breathing pulse on the 1.4s typing loop — the whole chip fades
+  /// 0.35↔1.0 (the old _ThinkingBadge animation, moved here when the
+  /// badge became a toggle; user call 2026-11-24: a chip-wide pulse is
+  /// visible at a glance). Reduced motion rests at full opacity.
+  final bool blinking;
 
   @override
-  State<_ThinkingBadge> createState() => _ThinkingBadgeState();
+  State<_ToolButton> createState() => _ToolButtonState();
 }
 
-class _ThinkingBadgeState extends State<_ThinkingBadge>
+class _ToolButtonState extends State<_ToolButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c =
       AnimationController(vsync: this, duration: AppMotion.typing);
@@ -310,27 +259,54 @@ class _ThinkingBadgeState extends State<_ThinkingBadge>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    if (reduce) {
-      if (_c.isAnimating) _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat(reverse: true);
+    if (widget.blinking && !reduce) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+    } else if (_c.isAnimating) {
+      _c.stop();
     }
-    return Tooltip(
-      message: widget.hint,
-      child: FadeTransition(
-        opacity: reduce ? const AlwaysStoppedAnimation(1.0) : _fade,
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: theme.colorScheme.primary),
+    final color = widget.toggled
+        ? theme.colorScheme.primary
+        : theme.colorScheme.outline;
+    final chip = Opacity(
+      // Disabled must read inert — a full-strength control that does
+      // nothing looks broken (paperclip mid-turn).
+      opacity: widget.onTap == null ? 0.4 : 1.0,
+      child: TactileScale(
+        enabled: widget.onTap != null,
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: AppRadius.controlBorder,
+          // Hit area ≥44 tall around the 36px visual — the tool row is
+          // a thumb-quick zone. The pad lives inside the InkWell's
+          // child so the gesture box covers it.
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+                color:
+                    widget.toggled ? theme.colorScheme.primaryContainer : null,
+              ),
+              child: Icon(widget.icon, size: 16, color: color),
+            ),
           ),
-          alignment: Alignment.center,
-          child: Icon(LucideIcons.brain,
-              size: 16, color: theme.colorScheme.primary),
         ),
       ),
+    );
+    return Tooltip(
+      message: widget.tooltip,
+      // Only a blinking chip pays for the transition wrapper — a static
+      // chip rests at full opacity with no controller in the tree.
+      child: widget.blinking
+          ? FadeTransition(
+              opacity:
+                  reduce ? const AlwaysStoppedAnimation(1.0) : _fade,
+              child: chip,
+            )
+          : chip,
     );
   }
 }

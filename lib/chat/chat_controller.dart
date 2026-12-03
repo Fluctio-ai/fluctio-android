@@ -612,7 +612,7 @@ class ChatStoreController extends Notifier<ChatStore> {
       _isReadOnlySession(sessionId) && !isReadOnlySafeSlashCommand(text);
 
   Future<void> send(String text,
-      {List<String> images = const [], List<PendingAttachment> attachments = const [], bool? chatOnly}) async {
+      {List<String> images = const [], List<PendingAttachment> attachments = const [], bool? chatOnly, bool? thinking}) async {
     final key = state.activeKey;
     if (key == null || (text.trim().isEmpty && images.isEmpty && attachments.isEmpty)) return;
     final engine = _engines[key];
@@ -625,7 +625,7 @@ class ChatStoreController extends Notifier<ChatStore> {
     _publish();
     final (agentId, sessionId) = (parts.agentId, parts.sessionId);
     unawaited(_runSend(agentId, sessionId, text, images, attachments,
-        rollback: false, chatOnly: chatOnly));
+        rollback: false, chatOnly: chatOnly, thinking: thinking));
   }
 
   /// Resend the failed trailing user bubble verbatim; the server drops
@@ -687,6 +687,7 @@ class ChatStoreController extends Notifier<ChatStore> {
     required bool rollback,
     bool isRetry = false,
     bool? chatOnly,
+    bool? thinking,
   }) async {
     final key = sessionKeyOf(agentId, sessionId);
     final engine = _engineFor(agentId, sessionId);
@@ -731,6 +732,11 @@ class ChatStoreController extends Notifier<ChatStore> {
                 // onto the brand-new session row — first turn runs pure
                 // even before the row exists for a PATCH.
                 if (chatOnly == true) 'chatOnly': true,
+                // Per-send thinking switch (web thinkingEnabled parity):
+                // only an explicit OFF rides the wire — absent/true both
+                // mean the model's default behavior. Page-level state,
+                // never persisted.
+                if (thinking == false) 'thinking': false,
               },
             },
             cancelToken: cancel,
@@ -770,7 +776,7 @@ class ChatStoreController extends Notifier<ChatStore> {
               ? text
               : (text.isEmpty ? breadcrumb : '$breadcrumb\n$text');
           unawaited(_runSend(agentId, sessionId, retriedText, images, const <PendingAttachment>[],
-              rollback: true, isRetry: true, chatOnly: chatOnly));
+              rollback: true, isRetry: true, chatOnly: chatOnly, thinking: thinking));
           return;
         }
         engine.failLastSend();

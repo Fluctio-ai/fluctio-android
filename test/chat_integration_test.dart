@@ -188,6 +188,29 @@ void main() {
     expect(postedBodies.single['sessionId'], key.split('|')[1]);
   }, timeout: const Timeout(Duration(seconds: 20)));
 
+  test('thinking switch off rides params.thinking=false', () async {
+    // Web parity: only an explicit OFF puts the key on the wire.
+    final key = await boot();
+    await container.read(chatStoreProvider.notifier).send('hi', thinking: false);
+    await until('assistant', () {
+      final s = container.read(chatStoreProvider).chats[key]!;
+      return s.entries.any((e) => e is AssistantEntry && e.text == 'Hello!');
+    });
+    final params = postedBodies.single['params'] as Map<String, dynamic>;
+    expect(params['thinking'], false);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('thinking on omits the params key (server default is on)', () async {
+    final key = await boot();
+    await container.read(chatStoreProvider.notifier).send('hi', thinking: true);
+    await until('assistant', () {
+      final s = container.read(chatStoreProvider).chats[key]!;
+      return s.entries.any((e) => e is AssistantEntry && e.text == 'Hello!');
+    });
+    final params = postedBodies.single['params'] as Map<String, dynamic>;
+    expect(params.containsKey('thinking'), isFalse);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
   test('network death before the first frame auto-retries with rollback instead of failing',
       () async {
     // Phantom-failure symptom on mobile: the POST dies before any frame
