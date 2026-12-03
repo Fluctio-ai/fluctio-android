@@ -12,6 +12,9 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -54,6 +57,39 @@ class NotifyForegroundService : Service() {
 
     @Volatile private var running = false
 
+    /// The live SSE connection, kept so a network handover can abort a
+    /// black-holed read immediately instead of waiting out readTimeout.
+    @Volatile private var currentConn: HttpURLConnection? = null
+
+    /// Set by [kick] before it disconnects, so the stream loop knows the
+    /// error was deliberate and reconnects fast instead of growing a backoff.
+    @Volatile private var kicked = false
+
+    /// Guards the backoff sleep (wait/notify): a network callback can end
+    /// the sleep early without killing the worker thread.
+    private val kickLock = Object()
+
+    private var netCallbackRegistered = false
+
+    /// Same trigger Gotify wires through its NetworkCallback: when the
+    /// network returns (or switches), wake the backoff sleep AND abort any
+    /// stuck read, so the reconnect lands in seconds. Safe from the system
+    /// binder thread; both actions are idempotent when the stream is healthy.
+    private fun kick(reason: String) {
+        if (!running) return
+        Log.d(TAG, "kick: $reason")
+        synchronized(kickLock) { kickLock.notifyAll() }
+        kicked = true
+        currentConn?.disconnect()
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = kick("network available")
+
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) =
+            kick("link properties changed")
+    }
+
     private var channelReady = false
     private var insecureFactory: javax.net.ssl.SSLSocketFactory? = null
 
@@ -93,10 +129,16 @@ class NotifyForegroundService : Service() {
         if (running) return
         running = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, buildOngoing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            // specialUse: no Android 15+ runtime cap (dataSync dies after
+            // 6h/24h) and allowed from BOOT_COMPLETED — both matter for an
+            // always-on service.
+            startForeground(NOTIF_ID, buildOngoing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIF_ID, buildOngoing())
         }
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.registerDefaultNetworkCallback(networkCallback)
+        netCallbackRegistered = true
         worker = Thread({ loop() }, "fluctio-notify-sse").also { it.start() }
     }
 
@@ -104,7 +146,13 @@ class NotifyForegroundService : Service() {
         running = false
         worker?.interrupt()
         worker = null
+        if (netCallbackRegistered) {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(networkCallback)
+            netCallbackRegistered = false
+        }
         acker.shutdownNow()
+        synchronized(kickLock) { kickLock.notifyAll() } // free a sleeping loop
         super.onDestroy()
     }
 
@@ -116,14 +164,24 @@ class NotifyForegroundService : Service() {
             try {
                 streamOnce()
                 backoffMs = 2_000L // a clean stream end means the server is reachable
+                kicked = false
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
                 Log.d(TAG, "stream error: ${e.message}")
+                if (kicked) {
+                    // A kick aborted a healthy connection on purpose (network
+                    // handover): reconnect fast, not with a grown backoff.
+                    kicked = false
+                    backoffMs = 2_000L
+                }
             }
             if (!running) return
             try {
-                Thread.sleep(backoffMs)
+                // wait, not sleep: a network callback can end the backoff
+                // early via notifyAll (interrupt still breaks through).
+                synchronized(kickLock) { kickLock.wait(backoffMs) }
+                if (kicked) kicked = false // the wake did its job; nothing to abort
             } catch (e: InterruptedException) {
                 return
             }
@@ -139,6 +197,7 @@ class NotifyForegroundService : Service() {
         val (base, cookie) = serverConfig() ?: return
         val since = cursorPrefs().getLong(PREF_CURSOR, 0L)
         val conn = openConnection("$base/api/notifications/stream?since=$since", cookie)
+        currentConn = conn
         try {
             conn.connectTimeout = 10_000
             // The server pings every 30s; a longer silence means the socket
@@ -165,6 +224,7 @@ class NotifyForegroundService : Service() {
                 }
             }
         } finally {
+            currentConn = null
             conn.disconnect()
         }
     }
@@ -316,8 +376,10 @@ class NotifyForegroundService : Service() {
         const val CHANNEL_ID = "server_notifications"
         private const val NOTIF_ID = 0x4e4f54 // "NOT" — the ongoing service entry
         private const val TAG = "FluctioNotify"
-        private const val PREF_FILE = "fluctio_notify"
-        private const val PREF_BASE = "base"
+        // Non-private: BootCompletedReceiver checks the same persisted
+        // config before startForegroundService on boot.
+        const val PREF_FILE = "fluctio_notify"
+        const val PREF_BASE = "base"
         private const val PREF_COOKIE = "cookie"
         private const val PREF_INSECURE = "insecure"
 

@@ -10,10 +10,14 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Opt-in always-on delivery (NotifyForegroundService): a foreground
          service holding the gateway's SSE stream, the Gotify-style
-         alternative to the 15-minute WorkManager floor. dataSync is the
-         closest declared type — it is a long-lived data connection. -->
+         alternative to the 15-minute WorkManager floor. specialUse has no
+         runtime cap — Android 15+ kills dataSync services after 6h per
+         24h window (onTimeout) and bars them from BOOT_COMPLETED starts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- NotifyForegroundService reconnects the moment the network returns
+         (registerDefaultNetworkCallback), instead of running out a backoff. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Local download of workspace files into the shared Download/ folder
          (file_saver): MediaStore needs no permission on Android 10+; API
          28 and below require a manual grant in Settings. -->
@@ -69,8 +73,24 @@
         <service
             android:name=".NotifyForegroundService"
             android:exported="false"
-            android:foregroundServiceType="dataSync"
-            android:stopWithTask="false" />
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <!-- Required declaration for specialUse (API 34+): why the
+                 always-on connection exists. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Real-time push from the user's self-hosted gateway: an always-on connection to their own server that delivers its notification stream as system notifications." />
+        </service>
+        <!-- Boot: resume the opt-in always-on delivery without the app ever
+             being opened — the service persists base/cookie in its
+             preference file precisely for this path. -->
+        <receiver
+            android:exported="false"
+            android:name=".BootCompletedReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
         <!-- Todo reminder alarms: fire the notification and reschedule the
              queue after a reboot (flutter_local_notifications v19+ requires
              both receivers to be declared by the app). -->
