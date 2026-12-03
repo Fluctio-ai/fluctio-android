@@ -333,6 +333,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatThinking => '思考中…';
 
   @override
+  String get chatThinkingHint =>
+      '开启时跟随模型自身行为；关闭后从本条消息起尽量压制模型思考，简单任务响应更快。开关随每条消息生效。强制思考的模型关闭后仍可能输出思考内容，属正常现象。';
+
+  @override
   String get chatSteer => '插话到当前回合';
 
   @override
@@ -598,9 +602,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get wikiLoadFailed => '加载失败';
-
-  @override
-  String get chatOnlyChip => '仅对话';
 
   @override
   String chatImReadOnlyHint(String channel) {
@@ -889,6 +890,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cardDone => '复习完成！';
+
+  @override
+  String get cardDeleteConfirm => '删除这张卡片？删除后不可恢复';
 
   @override
   String get cardBack => '返回';

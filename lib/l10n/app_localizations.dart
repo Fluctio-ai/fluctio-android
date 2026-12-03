@@ -710,6 +710,12 @@ abstract class AppLocalizations {
   /// **'思考中…'**
   String get chatThinking;
 
+  /// No description provided for @chatThinkingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启时跟随模型自身行为；关闭后从本条消息起尽量压制模型思考，简单任务响应更快。开关随每条消息生效。强制思考的模型关闭后仍可能输出思考内容，属正常现象。'**
+  String get chatThinkingHint;
+
   /// No description provided for @chatSteer.
   ///
   /// In zh, this message translates to:
@@ -1213,12 +1219,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'加载失败'**
   String get wikiLoadFailed;
-
-  /// No description provided for @chatOnlyChip.
-  ///
-  /// In zh, this message translates to:
-  /// **'仅对话'**
-  String get chatOnlyChip;
 
   /// No description provided for @chatImReadOnlyHint.
   ///
@@ -1771,6 +1771,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'复习完成！'**
   String get cardDone;
+
+  /// No description provided for @cardDeleteConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除这张卡片？删除后不可恢复'**
+  String get cardDeleteConfirm;
 
   /// No description provided for @cardBack.
   ///

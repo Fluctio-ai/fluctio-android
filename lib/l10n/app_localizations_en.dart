@@ -381,6 +381,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatThinking => 'Thinking…';
 
   @override
+  String get chatThinkingHint =>
+      'On: the model thinks as it normally would. Off: thinking is suppressed from this message on, so simple tasks respond faster. Applies per message. Models that always think may still return thinking content even when off — that is expected.';
+
+  @override
   String get chatSteer => 'Steer the running turn';
 
   @override
@@ -649,9 +653,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wikiLoadFailed => 'Failed to load';
-
-  @override
-  String get chatOnlyChip => 'Chat only';
 
   @override
   String chatImReadOnlyHint(String channel) {
@@ -941,6 +942,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cardDone => 'Review complete!';
+
+  @override
+  String get cardDeleteConfirm => 'Delete this card? This cannot be undone';
 
   @override
   String get cardBack => 'Back';

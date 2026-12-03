@@ -108,7 +108,12 @@ class _KbCardsPageState extends ConsumerState<KbCardsPage> {
   }
 
   Future<void> _deleteCard(KbCard c) async {
-    if (!await confirmDelete(context)) return;
+    final l = AppLocalizations.of(context)!;
+    // Card copy — the shared confirmDelete says "chat".
+    if (!await confirmDialog(context,
+        content: l.cardDeleteConfirm, confirmLabel: l.chatDelete, destructive: true)) {
+      return;
+    }
     final agentId = ref.read(agentsProvider).selectedId;
     if (agentId == null) return;
     try {

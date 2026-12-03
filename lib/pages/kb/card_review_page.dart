@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../api/api_client.dart';
 import '../../chat/chat_controller.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../l10n/app_localizations.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/load_states.dart';
 import '../../ui/labeled_section.dart';
 import '../../theme/app_theme.dart';
@@ -78,6 +80,32 @@ class _KbCardReviewPageState extends ConsumerState<KbCardReviewPage> {
     });
   }
 
+  /// In-session delete (many queue cards are AI-generated noise): the
+  /// same confirm + DELETE as the library list. Removing at [_index]
+  /// slides the next card into place; the grade tallies don't count
+  /// deletions.
+  Future<void> _deleteCurrent() async {
+    final agentId = ref.read(agentsProvider).selectedId;
+    if (agentId == null) return;
+    final l = AppLocalizations.of(context)!;
+    // Card-specific copy — the shared confirmDelete says "chat".
+    if (!await confirmDialog(context,
+        content: l.cardDeleteConfirm, confirmLabel: l.chatDelete, destructive: true)) {
+      return;
+    }
+    if (!mounted) return;
+    final card = _queue[_index];
+    try {
+      await ref.read(kbRepoProvider).deleteCard(agentId, card.id);
+      setState(() {
+        _queue.removeAt(_index);
+        _revealed = false;
+      });
+    } catch (e) {
+      if (mounted) showApiError(context, e);
+    }
+  }
+
   /// Left = forgot, right = remembered — grades on either a decisive
   /// travel (>60px) or a fling; weak drags spring back ungraded.
   void _onSwipeEnd(DragEndDetails d) {
@@ -94,7 +122,17 @@ class _KbCardReviewPageState extends ConsumerState<KbCardReviewPage> {
     final l = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l.cardReview)),
+      appBar: AppBar(
+        title: Text(l.cardReview),
+        actions: [
+          if (!_loading && _error == null && _index < _queue.length)
+            IconButton(
+              icon: const Icon(LucideIcons.trash2, size: 20),
+              tooltip: l.chatDelete,
+              onPressed: _deleteCurrent,
+            ),
+        ],
+      ),
       body: _loading
           ? const SkeletonProse()
           : _error != null
