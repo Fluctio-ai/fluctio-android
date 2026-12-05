@@ -56,6 +56,35 @@ void main() {
     });
   });
 
+  group('stripMarkdownInline', () {
+    test('plain text passes through untouched', () {
+      for (final plain in [
+        '买牛奶',
+        '给张三发邮件，顺便确认周五的会议时间',
+        '价格是 3*4',
+        '下划线_word_ 不是强调',
+      ]) {
+        expect(stripMarkdownInline(plain), plain, reason: plain);
+      }
+    });
+
+    test('markers strip down to their content', () {
+      expect(stripMarkdownInline('给 **张三** 发邮件'), '给 张三 发邮件');
+      expect(stripMarkdownInline('运行 `flutter test`'), '运行 flutter test');
+      expect(stripMarkdownInline('[文档](https://example.com)'), '文档');
+      expect(stripMarkdownInline('## 周报'), '周报');
+      expect(stripMarkdownInline('- 第一步'), '第一步');
+      expect(stripMarkdownInline('- [ ] 买牛奶'), '买牛奶');
+      expect(stripMarkdownInline('1. 收集'), '收集');
+      expect(stripMarkdownInline('> 引用'), '引用');
+      expect(stripMarkdownInline('~~作废~~'), '作废');
+    });
+
+    test('an unpaired marker stays visible', () {
+      expect(stripMarkdownInline('**没闭合'), '**没闭合');
+    });
+  });
+
   testWidgets('a plain todo stays a bare Text', (tester) async {
     await tester.pumpWidget(host(const TodoBody(text: '买牛奶')));
     await tester.pumpAndSettle();

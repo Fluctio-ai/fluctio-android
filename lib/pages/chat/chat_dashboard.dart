@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/markdown.dart';
 import '../../chat/models.dart';
 import '../../kb/diary_models.dart';
 import '../../kb/diary_repo.dart';
@@ -524,7 +525,7 @@ class _TodosPane extends ConsumerWidget {
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(t.title,
+                        child: Text(stripMarkdownInline(t.title),
                             maxLines: 2, overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall),
                       ),
