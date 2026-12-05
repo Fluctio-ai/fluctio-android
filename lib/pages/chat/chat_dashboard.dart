@@ -342,7 +342,7 @@ class _ShelvedPane extends ConsumerWidget {
                 for (final s in [...view.items]..sort((a, b) => a.since.compareTo(b.since)))
                   _ShelvedRow(item: s, agentId: agentId),
                 _PaneLink(
-                    label: l.dashShelvedView, onTap: () => context.push('/kb/diary')),
+                    label: l.dashShelvedView, onTap: () => context.go('/kb/diary')),
               ],
             ),
     );
@@ -541,7 +541,7 @@ class _TodosPane extends ConsumerWidget {
                   ),
                 ),
               _PaneLink(
-                  label: l.dashTodoView, onTap: () => context.push('/kb/todos')),
+                  label: l.dashTodoView, onTap: () => context.go('/kb/todos')),
             ],
           );
         },
@@ -621,7 +621,7 @@ class _RecentPane extends ConsumerWidget {
               // No extra gap before the link — matches the todos pane
               // (row padding + link, nothing in between).
               _PaneLink(
-                  label: l.dashRecentAll, onTap: () => context.push('/chats')),
+                  label: l.dashRecentAll, onTap: () => context.go('/chats')),
             ],
           );
         },

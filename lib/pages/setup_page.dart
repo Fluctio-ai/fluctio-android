@@ -7,7 +7,7 @@ import '../auth/auth_controller.dart';
 import '../auth/auth_state.dart';
 import '../core/server_url.dart';
 import '../l10n/app_localizations.dart';
-import '../ui/brand_wave.dart';
+import '../brand/logo_mark.dart';
 
 /// First-run / logged-out screen: server address (with health probe),
 /// then credentials. One route serves both `needSetup` and `loggedOut`.
@@ -106,7 +106,7 @@ class _SetupPageState extends ConsumerState<SetupPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Center(child: BrandWave(size: 48)),
+                  const Center(child: LogoMark(size: 72)),
                   const SizedBox(height: 16),
                   Text(l.setupTitle,
                       textAlign: TextAlign.center,

@@ -97,9 +97,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Full conversation list — the drawer's "see all chats" target
       // (web /agents/<id>/chats).
       GoRoute(path: '/chats', builder: (_, _) => const SessionListPage()),
-      // /kb is the articles view itself (web /agents/<id>/knowledge/);
-      // the other KB views hang off it like the web's sibling routes.
-      GoRoute(path: '/kb', builder: (_, _) => const KbArticlesPage(), routes: [
+      // /kb is a GROUPING route only (no page): going to /kb/articles,
+      // /kb/diary, … must leave the nested KB view alone on the inner
+      // navigator's stack — the old /kb page double-stacked Articles
+      // under every KB view, so back popped to an unrelated KB page
+      // instead of revealing the drawer. The bare /kb location keeps
+      // its old meaning (the articles view).
+      GoRoute(
+          path: '/kb',
+          redirect: (_, state) =>
+              state.uri.path == '/kb' ? '/kb/articles' : null,
+          routes: [
         GoRoute(path: 'articles', builder: (_, _) => const KbArticlesPage(), routes: [
           GoRoute(
             path: ':sid',

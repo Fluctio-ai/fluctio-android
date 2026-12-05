@@ -1,7 +1,9 @@
 package ai.fluctio.fluctio_android
 
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
@@ -12,6 +14,7 @@ class MainActivity : FlutterActivity() {
     private val channelName = "fluctio/share"
     private val toastChannelName = "fluctio/toast"
     private val notifyChannelName = "fluctio/notify"
+    private val gestureChannelName = "fluctio/gestures"
 
     /// Route queued by a notification tap that arrived before Dart was
     /// listening (cold start). Handed over on the channel's first call.
@@ -87,6 +90,47 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, gestureChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // A page owns the screen-edge horizontal swipes (the
+                    // diary's open day): keep the system back gesture off
+                    // the edges so a fling switches dates instead of
+                    // turning into a back press.
+                    "setExclusion" -> {
+                        applySystemGestureExclusion(call.argument<Boolean>("on") ?: false)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /// Android 10+ gesture navigation: reserve narrow strips at both
+    /// edges for the app. 32dp per edge (the platform budget cap is
+    /// 200dp); cleared as soon as the owning page goes away.
+    private fun applySystemGestureExclusion(on: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        // The exclusion rects live on the view that receives touches —
+        // the FlutterView inside the activity's content frame (falling
+        // back to the decor view before the first frame).
+        val content = window?.decorView?.findViewById<android.view.ViewGroup>(
+            android.R.id.content
+        )
+        val view = content?.getChildAt(0) ?: window?.decorView ?: return
+        view.systemGestureExclusionRects =
+            if (!on) emptyList()
+            else {
+                val edge = (32 * resources.displayMetrics.density).toInt()
+                listOf(
+                    Rect(0, 0, edge, view.height),
+                    Rect(view.width - edge, 0, view.width, view.height),
+                )
+            }
+        android.util.Log.d(
+            "fluctio-gestures",
+            "exclusion=$on size=${view.width}x${view.height} rects=${view.systemGestureExclusionRects}"
+        )
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {

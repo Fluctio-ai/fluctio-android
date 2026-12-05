@@ -7,6 +7,7 @@ import '../notify/notify_service_controller.dart';
 import '../theme/tokens.dart';
 import '../util/app_toast.dart';
 import '../ui/breakpoints.dart';
+import '../ui/shell_back.dart';
 import '../ui/shell_drawer.dart';
 import 'app_drawer.dart';
 
@@ -213,6 +214,12 @@ class _AppShellState extends ConsumerState<AppShell>
           AppToast.show(AppLocalizations.of(context)!.exitAgain);
           return;
         }
+        // A page with its own in-place back step (the diary's open day
+        // returns to its month list) claims this press before the
+        // drawer reveal.
+        if (ref.read(shellBackControllerProvider).value?.call() ?? false) {
+          return;
+        }
         // Drawer closed: back reveals it — the last stop before exit,
         // a chance to jump anywhere instead of leaving.
         _setDrawer(true);
@@ -233,7 +240,11 @@ class _AppShellState extends ConsumerState<AppShell>
       animation: _drawerCtrl,
       builder: (context, _) {
         final t = _drawerCtrl.value;
-        return Stack(children: [
+        // Positioned children must sit directly under the Stack, so the
+        // claim watch wraps the whole stack rather than the strip.
+        return ValueListenableBuilder<bool Function()?>(
+          valueListenable: ref.watch(shellBackControllerProvider),
+          builder: (context, claim, _) => Stack(children: [
           // Drawer layer. Offstage + TickerMode keep the subtree cheap
           // while fully slid out, yet alive across navigation (scroll
           // position, expanded projects survive page switches).
@@ -307,20 +318,26 @@ class _AppShellState extends ConsumerState<AppShell>
           // arena-based horizontal drag that wins against inner
           // scrollers when started at the very edge — translucent, so
           // taps and vertical scrolls pass through to the page. Fast
-          // flings elsewhere keep working via DrawerFling.
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: AppDrawer.edgeDragWidth,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragUpdate: _onDrawerDragUpdate,
-              onHorizontalDragEnd: _onDrawerDragEnd,
-              child: const SizedBox.expand(),
+          // flings elsewhere keep working via DrawerFling. A page that
+          // claims back for its own in-place step (diary's open day)
+          // owns its horizontal gestures — the strip stays off there,
+          // or an edge swipe would both switch dates and open the
+          // drawer.
+          if (claim == null)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: AppDrawer.edgeDragWidth,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragUpdate: _onDrawerDragUpdate,
+                onHorizontalDragEnd: _onDrawerDragEnd,
+                child: const SizedBox.expand(),
+              ),
             ),
-          ),
-        ]);
+          ]),
+        );
       },
     );
   }

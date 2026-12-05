@@ -152,7 +152,9 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                       // drawer → list → open chat) must not grow the
                       // stack by two live ChatPages per lap — each pushed
                       // page fully rebuilds on every streaming delta.
-                      context.pushReplacement('/chats');
+                      // A top-level swap (go) also keeps back = drawer,
+                      // not the page the drawer was opened over.
+                      context.go('/chats');
                     },
                   ),
                 ],
@@ -165,7 +167,9 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
               title: Text(l.navSettings),
               onTap: () {
                 _closeBeforeNav();
-                context.push('/me');
+                // Settings is a drawer-level page: back reveals the
+                // drawer, same as every other top-level entry.
+                context.go('/me');
               },
             ),
           ],
@@ -185,7 +189,11 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
 
   void _openKb(BuildContext context, String route) {
     _closeBeforeNav();
-    context.push(route);
+    // Top-level pages REPLACE the route stack: back from a drawer page
+    // reveals the drawer, never the unrelated page it was opened over.
+    // Depth is by hierarchy (drawer → level 1 → pushed detail), not by
+    // whatever the navigation history happened to be.
+    context.go(route);
   }
 
   Future<void> _newChat(BuildContext context) async {

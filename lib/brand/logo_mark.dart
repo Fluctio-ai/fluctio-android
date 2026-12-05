@@ -55,6 +55,27 @@ class _LogoMarkLoaderState extends State<LogoMarkLoader>
   }
 }
 
+/// Static (settled) mark — the same emblem the launcher icon carries, at
+/// rest for surfaces that need the brand image without the boot
+/// unwinding (the setup/login screen).
+class LogoMark extends StatelessWidget {
+  const LogoMark({super.key, this.size = 64});
+
+  final double size;
+
+  // Parsed once for every LogoMark instance — the paths never change.
+  static final List<List<Path>> _paths = [
+    for (final tier in markTiers)
+      [for (final d in tier.paths) parseSvgPath(d)],
+  ];
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: size,
+        child: CustomPaint(painter: _MarkPainter(1, _paths)),
+      );
+}
+
 class _MarkPainter extends CustomPainter {
   _MarkPainter(this.value, this.paths);
 
