@@ -172,6 +172,7 @@ class ChatUiState {
     this.entries = const [],
     this.phase = TurnPhase.idle,
     this.statusHint = '',
+    this.statusReason = '',
     this.lastSeq = -1,
     this.historyLoading = false,
     this.historyHasMore = false,
@@ -186,7 +187,15 @@ class ChatUiState {
 
   final List<UiEntry> entries;
   final TurnPhase phase;
+
+  /// Attempt counter of the transient retry status — the server's
+  /// upstream retry tier (contract §4 `reconnecting`) or a client link
+  /// that dropped ([TurnPhase.reconnecting]). Empty = no retry running.
   final String statusHint;
+
+  /// Cause tag of the server retry tier: `rate_limit` when the model
+  /// provider throttled us (429), empty for a connection-class retry.
+  final String statusReason;
   final int lastSeq;
   final bool historyLoading;
   final bool historyHasMore;
@@ -240,6 +249,7 @@ class ChatEngine {
   final List<UiEntry> _entries = <UiEntry>[];
   TurnPhase _phase = TurnPhase.idle;
   String _statusHint = '';
+  String _statusReason = '';
   int _lastSeq = -1;
   int? _earliestSeq;
   bool _hasMore = false;
@@ -268,6 +278,7 @@ class ChatEngine {
         entries: List.unmodifiable(_entries),
         phase: _phase,
         statusHint: _statusHint,
+        statusReason: _statusReason,
         lastSeq: _lastSeq,
         historyLoading: _historyLoading,
         historyHasMore: _hasMore,
@@ -324,6 +335,7 @@ class ChatEngine {
       ts: DateTime.now().millisecondsSinceEpoch,
     ));
     _statusHint = '';
+    _statusReason = '';
     _phase = TurnPhase.sending;
   }
 
@@ -338,6 +350,7 @@ class ChatEngine {
   void failLastSend() {
     _phase = TurnPhase.idle;
     _statusHint = '';
+    _statusReason = '';
     for (var i = _entries.length - 1; i >= 0; i--) {
       final e = _entries[i];
       if (e is UserEntry && !e.pendingSteer) {
@@ -385,6 +398,39 @@ class ChatEngine {
       }
     }
     return null;
+  }
+
+  /// In-place rewind (contract §5 rewind): drop [entryKey] and every
+  /// entry after it — the server removed those turns, so the transcript
+  /// must not render them either. Returns false when the key is gone (a
+  /// history reload re-minted the keys meanwhile); the caller then falls
+  /// back to [truncateFromSeq].
+  ///
+  /// `_lastSeq` is deliberately left alone: it is the subscribe cursor
+  /// over session EVENTS and only ever moves forward — rewinding it would
+  /// replay the removed turns' events onto the truncated transcript.
+  bool truncateFrom(String entryKey) {
+    final i = _entries.indexWhere((e) => e.key == entryKey);
+    if (i < 0) return false;
+    _entries.removeRange(i, _entries.length);
+    _clearStreamState();
+    // A rewind only succeeds with no turn in flight on the server; a
+    // stale `reconnecting` phase here would keep send() refusing forever.
+    _phase = TurnPhase.idle;
+    _statusHint = '';
+    _statusReason = '';
+    // Expanded tool groups whose rows vanished are dead bookkeeping.
+    _openGroups.removeWhere((k) => !_entries.any((e) => e.key == k));
+    return true;
+  }
+
+  /// Seq-keyed twin of [truncateFrom], for a target whose local key is
+  /// gone: cut from the first history entry with `seq >= [seq]` (every
+  /// later entry goes with it, live ones included). False when no entry
+  /// carries such a seq.
+  bool truncateFromSeq(int seq) {
+    final i = _entries.indexWhere((e) => (e.seq ?? -1) >= seq);
+    return i < 0 ? false : truncateFrom(_entries[i].key);
   }
 
   void markStopping() => _phase = TurnPhase.stopping;
@@ -455,6 +501,7 @@ class ChatEngine {
       _clearStreamState();
       _phase = TurnPhase.idle;
       _statusHint = '';
+      _statusReason = '';
     }
     _historyLoading = false;
     _hasMore = page.hasMore;
@@ -522,11 +569,14 @@ class ChatEngine {
           // Same dirty-row defense as applyFrame: a nameless tool call
           // renders as a card stuck running forever.
           if (tc.name.isEmpty) continue;
+          // The cards carry their assistant message's seq: a seq-keyed
+          // rewind cut (truncateFromSeq) must take them with that message.
           batch.add(ToolEntry(
             key: 'tc-${tc.id}',
             name: tc.name,
             arguments: tc.arguments,
             round: _roundForNextTool(batch.isNotEmpty ? batch.last : boundary),
+            seq: m.seq,
           ));
         }
       case 'tool':
@@ -545,7 +595,7 @@ class ChatEngine {
             return;
           }
         }
-        batch.add(ToolEntry(key: target, name: m.name, result: m.content));
+        batch.add(ToolEntry(key: target, name: m.name, result: m.content, seq: m.seq));
     }
   }
 
@@ -579,15 +629,16 @@ class ChatEngine {
       _lastSeq = frameId;
     }
     final type = payload['type'];
-    // Progress over the re-anchored subscribe connection means the
-    // client link is healthy again — clear the reconnecting banner
-    // (web parity, chat-screen.tsx:1098) instead of sticking until
-    // `done`. The server's own `reconnecting` event is its upstream
-    // retry tier and untyped legacy bus frames are not this turn's
-    // progress — neither is typed, so both keep the banner up.
-    if (_phase == TurnPhase.reconnecting && type is String && type != 'reconnecting') {
-      _phase = TurnPhase.streaming;
+    // Progress means it is over: the subscribe re-anchor healed the
+    // client link (web parity, chat-screen.tsx:1098), and the same frame
+    // is the server's upstream retry tier reporting success. Clear on ANY
+    // typed frame (web chat-screen.tsx:1233) instead of sticking until
+    // `done`; the server's own `reconnecting` event and untyped legacy
+    // bus frames are not this turn's progress and keep the indicator up.
+    if (type is String && type != 'reconnecting') {
+      if (_phase == TurnPhase.reconnecting) _phase = TurnPhase.streaming;
       _statusHint = '';
+      _statusReason = '';
     }
     final data = payload['data'];
     final map = data is Map ? data : const <String, dynamic>{};
@@ -633,6 +684,8 @@ class ChatEngine {
       case 'reconnecting':
         final attempt = map['attempt'];
         if (attempt is int) _statusHint = '$attempt';
+        final reason = map['reason'];
+        _statusReason = reason is String ? reason : '';
       case 'auth_prompt':
         final description = map['description'] as String? ?? '';
         _entries.add(AuthPromptEntry(
@@ -770,6 +823,7 @@ class ChatEngine {
     _clearStreamState();
     _phase = TurnPhase.idle;
     _statusHint = '';
+    _statusReason = '';
   }
 
   List<AuthPromptOption> _authOptions(Object? raw) {

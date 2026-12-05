@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../auth/auth_controller.dart';
 import '../../chat/chat_engine.dart';
 import '../../chat/models.dart';
 import '../../chat/slash_commands.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
 import '../../ui/press_scale.dart';
+import 'chat_image.dart';
 
 /// Composer card per the web chat screen: multi-line field on top, tool
 /// row underneath — paperclip and the chat-only chip on the left, the
 /// round-cornered send/stop action on the right (lucide icons like the
 /// web). Action semantics follow the web composer: idle → send;
 /// streaming with empty input → stop (filled square); streaming with
-/// text → steer.
+/// text → steer. With a rewind target armed ([resendArmed]) the hint row
+/// sits above the field and the next send rewinds instead of appending.
 class Composer extends StatelessWidget {
   const Composer({
     super.key,
@@ -31,6 +35,9 @@ class Composer extends StatelessWidget {
     required this.onPickAttachments,
     required this.onRemoveImage,
     required this.onRemoveFile,
+    this.focusNode,
+    this.resendArmed = false,
+    this.onCancelResend,
     required this.onSend,
     required this.onSteer,
     required this.onStop,
@@ -40,6 +47,18 @@ class Composer extends StatelessWidget {
   final ChatUiState state;
   final List<String> pendingImages;
   final List<PendingAttachment> pendingFiles;
+
+  /// Owned by the page: a composer refill (重发) raises the keyboard
+  /// through it without hunting down the field's context.
+  final FocusNode? focusNode;
+
+  /// A rewind target is armed — the next send cuts the conversation back
+  /// to an earlier user turn (contract §5 rewind) instead of appending.
+  /// The hint row above the field spells that out; [onCancelResend] drops
+  /// the target and keeps the text, turning the next send into a plain
+  /// append.
+  final bool resendArmed;
+  final VoidCallback? onCancelResend;
 
   /// Pure-conversation mode of the open session (no tools sent to the
   /// LLM); toggled in-place like the web composer.
@@ -102,6 +121,11 @@ class Composer extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (resendArmed) ...[
+              _ResendHint(message: l.chatResendHint, onCancel: onCancelResend),
+              Divider(height: 1, color: theme.colorScheme.outlineVariant),
+              const SizedBox(height: 8),
+            ],
             if (pendingImages.isNotEmpty || pendingFiles.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
@@ -140,6 +164,7 @@ class Composer extends StatelessWidget {
               ),
             TextField(
               controller: controller,
+              focusNode: focusNode,
               onChanged: (_) => onChanged(),
               readOnly: readOnly,
               // IM/readonly sessions: no cursor, no keyboard — tapping the
@@ -405,25 +430,67 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-/// Pending-image chip for the composer strip; data-URL only, so no cookie
-/// plumbing needed here.
-class _PendingThumb extends StatelessWidget {
+/// Rewind banner above the field (重发 armed): one line naming what
+/// sending will do, plus the cancel affordance. Flat on the card — a
+/// tinted box inside the composer would be a box in a box (DESIGN.md).
+class _ResendHint extends StatelessWidget {
+  const _ResendHint({required this.message, required this.onCancel});
+
+  final String message;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context)!;
+    return Row(
+      children: [
+        Icon(LucideIcons.rotateCcw, size: 14, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ),
+        // 44×44 hit box around the 16px glyph — the same thumb budget as
+        // the tool row below.
+        IconButton(
+          tooltip: l.chatResendCancel,
+          onPressed: onCancel,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+          icon: const Icon(LucideIcons.x, size: 16),
+        ),
+      ],
+    );
+  }
+}
+
+/// Pending-image chip for the composer strip. Resolves through
+/// [chatImageProvider] like the bubbles do: freshly picked images are
+/// data URLs, but a 重发 refill hands back the gateway URLs history
+/// carries (cookie-gated, sometimes root-relative) — a bare
+/// Image.network shows those as broken.
+class _PendingThumb extends ConsumerWidget {
   const _PendingThumb({required this.url, required this.onRemove});
 
   final String url;
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = ref.watch(authControllerProvider);
     return Stack(
       // None — the remove hit box bleeds past the thumb's corner.
       clipBehavior: Clip.none,
       children: [
         ClipRRect(
           borderRadius: AppRadius.controlBorder,
-          child: Image.network(
-            url,
+          child: Image(
+            image: chatImageProvider(url, baseUrl: auth.baseUrl, cookie: auth.sid),
             width: 88,
             height: 88,
             fit: BoxFit.cover,

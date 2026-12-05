@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
+
+import 'package:fluctio_android/chat/markdown.dart';
+import 'package:fluctio_android/l10n/app_localizations.dart';
+import 'package:fluctio_android/pages/kb/todo_views.dart';
+import 'package:fluctio_android/theme/app_theme.dart';
+
+/// Todo bodies render markdown (knowledge-base rows and the session todo
+/// sheet share [TodoBody]); plain text keeps the bare-Text row it always
+/// had.
+void main() {
+  Widget host(Widget child) => ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
+          home: Scaffold(
+            body: ListView(children: [ListTile(title: child)]),
+          ),
+        ),
+      );
+
+  group('hasMarkdownSyntax', () {
+    test('plain sentences answer false', () {
+      for (final plain in [
+        '买牛奶',
+        '给张三发邮件，顺便确认周五的会议时间',
+        'a | b',
+        'C++ 和 C# 的区别',
+        '下划线_word_ 不是强调',
+        '价格是 3*4',
+      ]) {
+        expect(hasMarkdownSyntax(plain), isFalse, reason: plain);
+      }
+    });
+
+    test('every marker the renderer would change answers true', () {
+      for (final md in [
+        '给 **张三** 发邮件',
+        '运行 `flutter test`',
+        '- 第一步\n- 第二步',
+        '1. 收集\n2. 整理',
+        '[文档](https://example.com)',
+        '## 周报',
+        '> 引用',
+        '~~作废~~',
+        '| a | b |\n| --- | --- |',
+        '***',
+      ]) {
+        expect(hasMarkdownSyntax(md), isTrue, reason: md);
+      }
+    });
+  });
+
+  testWidgets('a plain todo stays a bare Text', (tester) async {
+    await tester.pumpWidget(host(const TodoBody(text: '买牛奶')));
+    await tester.pumpAndSettle();
+    expect(find.text('买牛奶'), findsOneWidget);
+    expect(find.byType(GptMarkdown), findsNothing);
+  });
+
+  testWidgets('a markdown todo renders through the transcript pipeline', (tester) async {
+    await tester.pumpWidget(host(const TodoBody(text: '给 **张三** 发邮件')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GptMarkdown), findsOneWidget);
+    // The markers are gone — bold is a style now, not two asterisks.
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+  });
+
+  testWidgets('a list body renders as a list', (tester) async {
+    await tester.pumpWidget(host(const TodoBody(text: '- 第一步\n- 第二步')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GptMarkdown), findsOneWidget);
+    expect(find.textContaining('- 第一步', findRichText: true), findsNothing);
+  });
+
+  testWidgets('a done todo fades and keeps the struck look', (tester) async {
+    const struck = TextStyle(
+      decoration: TextDecoration.lineThrough,
+      color: Color(0xFF757575),
+    );
+    await tester.pumpWidget(
+        host(const TodoBody(text: '已完成 **的事项**', style: struck)));
+    await tester.pumpAndSettle();
+    expect(find.byType(GptMarkdown), findsOneWidget);
+    expect(
+        find.ancestor(of: find.byType(GptMarkdown), matching: find.byType(Opacity)),
+        findsOneWidget);
+  });
+
+  testWidgets('a passed style sizes the rendered body like its plain siblings', (tester) async {
+    // The session todo sheet sets bodyMedium on its rows; a rendered row
+    // must not fall back to the transcript step beside them.
+    const style = TextStyle(fontSize: 15, height: 1.5);
+    await tester.pumpWidget(host(const TodoBody(text: '**重点** 提醒', style: style)));
+    await tester.pumpAndSettle();
+    final config =
+        tester.widget<GptMarkdown>(find.byType(GptMarkdown)).style!;
+    expect(config.fontSize, 15);
+    expect(config.height, 1.5);
+  });
+}

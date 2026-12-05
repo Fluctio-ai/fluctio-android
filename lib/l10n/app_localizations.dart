@@ -554,6 +554,24 @@ abstract class AppLocalizations {
   /// **'本会话暂无待办'**
   String get chatTodoEmpty;
 
+  /// No description provided for @chatTodoClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'归档并清除待办'**
+  String get chatTodoClear;
+
+  /// No description provided for @chatRateLimited.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型被限流，正在自动重试（第 {attempt} 次）'**
+  String chatRateLimited(Object attempt);
+
+  /// No description provided for @chatRetrying.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络波动，正在重试（第 {attempt} 次）'**
+  String chatRetrying(Object attempt);
+
   /// No description provided for @chatStop.
   ///
   /// In zh, this message translates to:
@@ -1106,6 +1124,30 @@ abstract class AppLocalizations {
   /// **'添加附件'**
   String get chatAttach;
 
+  /// No description provided for @chatAttachFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有文件'**
+  String get chatAttachFiles;
+
+  /// No description provided for @chatAttachImages.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择图片'**
+  String get chatAttachImages;
+
+  /// No description provided for @chatAttachCamera.
+  ///
+  /// In zh, this message translates to:
+  /// **'拍照'**
+  String get chatAttachCamera;
+
+  /// No description provided for @chatCameraError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开相机'**
+  String get chatCameraError;
+
   /// No description provided for @chatCopy.
   ///
   /// In zh, this message translates to:
@@ -1117,6 +1159,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'从此处分叉对话'**
   String get chatFork;
+
+  /// No description provided for @chatResendHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送后回到这条消息重新开始 · 此后的对话将被替换'**
+  String get chatResendHint;
+
+  /// No description provided for @chatResendCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消重发'**
+  String get chatResendCancel;
+
+  /// No description provided for @chatResendLocateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'定位不到这条消息：下拉刷新后重试'**
+  String get chatResendLocateFailed;
+
+  /// No description provided for @chatRewindBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'回合仍在进行，停止后再重发'**
+  String get chatRewindBusy;
+
+  /// No description provided for @chatRewindForked.
+  ///
+  /// In zh, this message translates to:
+  /// **'此后的内容已被分叉引用，无法重发'**
+  String get chatRewindForked;
 
   /// No description provided for @kbClear.
   ///

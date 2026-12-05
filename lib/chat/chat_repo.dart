@@ -84,6 +84,12 @@ class ChatRepo {
           TodoData.fromJson) ??
       TodoData.empty;
 
+  /// Clear the session todo (contract §5, web progress-panel dismiss):
+  /// the server archives todo.md to a dated snapshot and empties the live
+  /// file. Idempotent; rethrows so the caller can re-read on failure.
+  Future<void> clearTodo(String agentId, String sessionId) => _dio.delete('/api/chat/todo',
+      queryParameters: {'agentId': agentId, 'sessionId': sessionId});
+
   /// Explicit stop (handlers.go:1261). True = a turn was cancelled;
   /// false = 409, nothing in flight. Other failures rethrow.
   Future<bool> stop(String agentId, String sessionId) async {
@@ -188,5 +194,29 @@ class ChatRepo {
     final res = await _dio.post('/api/chat/sessions/fork',
         data: {'agentId': agentId, 'sourceSessionKey': sourceSessionKey, 'forkSeq': forkSeq});
     return res.data is Map ? (res.data['sessionKey'] as String?) : null;
+  }
+
+  /// In-place rewind (contract §5 rewind — 待后端实现): drops every
+  /// archived message with `seq >= beforeSeq`. Rethrows for the caller —
+  /// a 409 body carries `code` (`turn_in_flight` / `has_fork_children`).
+  Future<void> rewind(String agentId, String sessionKey, int beforeSeq) => _dio.post(
+        '/api/chat/sessions/${Uri.encodeComponent(sessionKey)}/rewind',
+        data: {'agentId': agentId, 'beforeSeq': beforeSeq},
+      );
+
+  /// Capability probe for [rewind] (contract §5 能力探测): a gateway that
+  /// registered the POST-only route answers 405 to a GET (ServeMux method
+  /// mismatch — never reaches the handler), an older one 404. Anything
+  /// else, network death included, reads as "unsupported": the feature
+  /// just stays hidden.
+  Future<bool> supportsRewind() async {
+    try {
+      await _dio.get('/api/chat/sessions/_/rewind');
+      return false;
+    } on DioException catch (e) {
+      return e.response?.statusCode == 405;
+    } catch (_) {
+      return false;
+    }
   }
 }

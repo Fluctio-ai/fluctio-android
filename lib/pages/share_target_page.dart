@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../api/api_client.dart';
 import '../chat/chat_controller.dart';
+import '../chat/chat_routes.dart';
 import '../kb/kb_repo.dart';
 import '../l10n/app_localizations.dart';
 import '../share/share_receiver.dart';
@@ -112,7 +113,7 @@ class _ShareTargetPageState extends ConsumerState<ShareTargetPage> {
     // into whatever session is still open (stale text in the composer).
     unawaited(ref.read(chatStoreProvider.notifier).openSession(agentId, sessionId));
     ref.read(pendingShareProvider.notifier).target(sessionKeyOf(agentId, sessionId));
-    if (mounted) context.go('/c/${Uri.encodeComponent(sessionId)}');
+    if (mounted) context.go(chatSessionRoute(sessionId));
   }
 
   void _deliverNewChat(String agentId) {
@@ -147,7 +148,11 @@ class _ShareTargetPageState extends ConsumerState<ShareTargetPage> {
       // in-frame write trips Riverpod's "modify a provider while
       // building" assertion.
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) scheduleMicrotask(() => ref.read(pendingShareProvider.notifier).clear());
+        if (!didPop) return;
+        // Delivery stamps the target before go(); a share still untargeted
+        // here was cancelled (back gesture / ✕), never delivered.
+        if (ref.read(pendingShareProvider)?.targetKey != null) return;
+        scheduleMicrotask(() => ref.read(pendingShareProvider.notifier).clear());
       },
       child: Scaffold(
         appBar: AppBar(
@@ -513,48 +518,54 @@ class _ChatDestination extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
+    // The card look stays the shared token; the transparent Material in
+    // between gives the ListTiles something to ink on — a tinted
+    // DecoratedBox as their nearest Material ancestor hides every splash.
     return Container(
       decoration: surfaceCardDecoration(scheme),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, AppSpace.xs),
-            child: TextField(
-              controller: search,
-              onChanged: (_) => onSearchChanged(),
-              decoration: InputDecoration(
-                hintText: l.chatSearchHint,
-                prefixIcon: const Icon(LucideIcons.search, size: 18),
-                isDense: true,
-                filled: true,
-                fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                border: OutlineInputBorder(
-                  borderRadius: AppRadius.controlBorder,
-                  borderSide: BorderSide.none,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, AppSpace.xs),
+              child: TextField(
+                controller: search,
+                onChanged: (_) => onSearchChanged(),
+                decoration: InputDecoration(
+                  hintText: l.chatSearchHint,
+                  prefixIcon: const Icon(LucideIcons.search, size: 18),
+                  isDense: true,
+                  filled: true,
+                  fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  border: OutlineInputBorder(
+                    borderRadius: AppRadius.controlBorder,
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  suffixIcon: search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(LucideIcons.x, size: 16),
+                          onPressed: () {
+                            search.clear();
+                            onSearchChanged();
+                          },
+                        ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                suffixIcon: search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(LucideIcons.x, size: 16),
-                        onPressed: () {
-                          search.clear();
-                          onSearchChanged();
-                        },
-                      ),
               ),
             ),
-          ),
-          ListTile(
-            dense: true,
-            leading: Icon(LucideIcons.messageSquarePlus, size: 20, color: scheme.primary),
-            title: Text(l.chatNew, style: theme.textTheme.bodyMedium),
-            onTap: onNewChat,
-          ),
-          const Divider(height: 1),
-          _RecentSessions(agentId: agentId, query: query, onPick: onPickSession),
-        ],
+            ListTile(
+              dense: true,
+              leading: Icon(LucideIcons.messageSquarePlus, size: 20, color: scheme.primary),
+              title: Text(l.chatNew, style: theme.textTheme.bodyMedium),
+              onTap: onNewChat,
+            ),
+            const Divider(height: 1),
+            _RecentSessions(agentId: agentId, query: query, onPick: onPickSession),
+          ],
+        ),
       ),
     );
   }

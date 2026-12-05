@@ -51,9 +51,17 @@ class FluctioApp extends ConsumerWidget {
     ref.watch(notifyServiceControllerProvider);
     // Inbound shares (other apps): the picker decides the destination —
     // chat session, article ingest, bookmark. The listen also forces the
-    // lazy controller to build (cold-start consume).
+    // lazy controller to build (cold-start consume). Only an untargeted
+    // share opens the picker: stamping a destination changes state too,
+    // and re-pushing there would stack a second picker over the delivery
+    // before the go() to the chat lands. An open picker that is already
+    // on screen simply re-renders with the new payload — pushing again
+    // would leave a blank picker underneath when the top one closes.
     ref.listen(pendingShareProvider, (_, next) {
-      if (next != null) ref.read(routerProvider).push('/share-target');
+      if (next == null || next.targetKey != null) return;
+      final router = ref.read(routerProvider);
+      if (router.state.matchedLocation == '/share-target') return;
+      router.push('/share-target');
     });
     return Listener(
       // Feeds the long-press action menus their anchor point — rows'

@@ -34,7 +34,7 @@ import 'workspace_panel.dart';
 /// bubbles. Entries animate in with the 160ms rise+fade entrance from
 /// the design tokens (reduced-motion → pure fade).
 class MessageList extends ConsumerStatefulWidget {
-  const MessageList({super.key, required this.state, this.jumpSeq});
+  const MessageList({super.key, required this.state, this.jumpSeq, this.onResend});
 
   final ChatUiState state;
 
@@ -42,6 +42,11 @@ class MessageList extends ConsumerStatefulWidget {
   /// then scroll the target entry into view. Consumed once per element
   /// (the list is keyed by session, so a session switch restarts it).
   final int? jumpSeq;
+
+  /// "重发" on a user turn (contract §5 rewind): the page refills the
+  /// composer with that turn and arms the rewind. null hides the entry —
+  /// the gateway doesn't implement rewind, or the session is read-only.
+  final ValueChanged<UserEntry>? onResend;
 
   @override
   ConsumerState<MessageList> createState() => _MessageListState();
@@ -307,6 +312,16 @@ class _MessageListState extends ConsumerState<MessageList> {
           }
           final showRegenerate =
               entry is AssistantEntry && i == 0 && !widget.state.turnActive;
+          // Resend (in-place rewind, contract §5): any settled user turn
+          // the gateway may cut — never a pending steer echo, a failed
+          // bubble (it carries its own retry), or a fork-inherited turn
+          // (seq<0 lives in the parent's archive).
+          final canResend = widget.onResend != null &&
+              entry is UserEntry &&
+              !entry.pendingSteer &&
+              !entry.failed &&
+              (entry.seq ?? 0) >= 0 &&
+              !widget.state.turnActive;
           final optionsStale =
               entry is AssistantEntry && entryIndex < lastUserIdx;
           final group = toolGroups[entryIndex];
@@ -340,10 +355,10 @@ class _MessageListState extends ConsumerState<MessageList> {
           }          return _EntryIn(
             animate: _animated.add(entry.key),
             child: GestureDetector(
-              // Long-press actions (copy / regenerate) like the web's
-              // hover toolbar, adapted for touch.
-              onLongPress: () => _messageActions(context, entry,
-                  regenerate: showRegenerate),
+            // Long-press actions (copy / resend / fork / regenerate) like
+            // the web's hover toolbar, adapted for touch.
+            onLongPress: () => _messageActions(context, entry,
+                regenerate: showRegenerate, resend: canResend),
               behavior: HitTestBehavior.opaque,
               child: row,
             ),
@@ -397,7 +412,8 @@ class _MessageListState extends ConsumerState<MessageList> {
     );
   }
 
-  void _messageActions(BuildContext context, UiEntry entry, {required bool regenerate}) {
+  void _messageActions(BuildContext context, UiEntry entry,
+      {required bool regenerate, required bool resend}) {
     final l = AppLocalizations.of(context)!;
     final text = switch (entry) {
       UserEntry u => u.text,
@@ -408,13 +424,21 @@ class _MessageListState extends ConsumerState<MessageList> {
     // fork-inherited prefix turns (seq<0) never fork again
     // (chat-screen.tsx:2714, 3213).
     final canFork = entry is AssistantEntry && (entry.seq ?? -1) >= 0;
-    if (text.isEmpty && !regenerate && !canFork) return;
+    if (text.isEmpty && !regenerate && !canFork && !resend) return;
     showRowActionsMenu(context, [
       if (text.isNotEmpty)
         RowAction(
           icon: LucideIcons.copy,
           label: l.chatCopy,
           onRun: () => Clipboard.setData(ClipboardData(text: text)),
+        ),
+      // User-side redo — the web's Resend sits on the user message too
+      // (handleRetry); fork stays on the assistant turn.
+      if (resend)
+        RowAction(
+          icon: LucideIcons.rotateCcw,
+          label: l.chatResend,
+          onRun: () => widget.onResend!(entry as UserEntry),
         ),
       if (canFork)
         RowAction(

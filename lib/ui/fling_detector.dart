@@ -121,9 +121,12 @@ class DrawerFling extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!active || hasPermanentSidebar(context)) return child;
+    // The detector always stays mounted; inert is nulled callbacks. A
+    // structure swap on an [active] flip would rebuild everything below
+    // (scroll positions lost, drags cancelled).
+    final on = active && !hasPermanentSidebar(context);
     return HorizontalFlingDetector(
-      onFlingRight: () => ref.read(shellDrawerProvider.notifier).open(),
+      onFlingRight: on ? () => ref.read(shellDrawerProvider.notifier).open() : null,
       child: child,
     );
   }

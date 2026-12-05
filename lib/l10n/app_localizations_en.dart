@@ -281,6 +281,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatTodoEmpty => 'No todo items for this session';
 
   @override
+  String get chatTodoClear => 'Archive and clear the checklist';
+
+  @override
+  String chatRateLimited(Object attempt) {
+    return 'Model rate-limited, retrying automatically (attempt $attempt)';
+  }
+
+  @override
+  String chatRetrying(Object attempt) {
+    return 'Network hiccup, retrying (attempt $attempt)';
+  }
+
+  @override
   String get chatStop => 'Stop';
 
   @override
@@ -593,10 +606,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatAttach => 'Attach files';
 
   @override
+  String get chatAttachFiles => 'All files';
+
+  @override
+  String get chatAttachImages => 'Choose photos';
+
+  @override
+  String get chatAttachCamera => 'Take a photo';
+
+  @override
+  String get chatCameraError => 'Could not open the camera';
+
+  @override
   String get chatCopy => 'Copy';
 
   @override
   String get chatFork => 'Fork conversation from here';
+
+  @override
+  String get chatResendHint =>
+      'Sending rewinds to this message · Later messages are replaced';
+
+  @override
+  String get chatResendCancel => 'Cancel resend';
+
+  @override
+  String get chatResendLocateFailed =>
+      'Can\'t locate this message: pull to refresh and try again';
+
+  @override
+  String get chatRewindBusy =>
+      'A turn is still running. Stop it before resending';
+
+  @override
+  String get chatRewindForked =>
+      'Later messages are referenced by a fork, so this can\'t be resent';
 
   @override
   String get kbClear => 'Clear';

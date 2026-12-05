@@ -20,9 +20,15 @@ import '../../util/dates.dart';
 import '../app_drawer.dart';
 
 /// Diary (web `agents/<id>/knowledge/diary`, stacked for mobile): the
-/// month heatmap calendar stays pinned on top; the area below swaps
-/// between the month's entries (nothing selected) and the selected
-/// day's content — never a page navigation, the calendar never moves.
+/// month heatmap calendar stays on top; the area below swaps between the
+/// month's entries (nothing selected) and the selected day's content —
+/// never a page navigation.
+///
+/// Phone with a day open, both live in ONE scroll view ([_DayScrollView]):
+/// the calendar is a pinned, collapsible header whose scroll offset 0 is
+/// "expanded", so folding and unfolding ride the finger. The earlier
+/// threshold-triggered AnimatedSize fold read as stuck-then-snapped
+/// (user report 2026-12-05).
 class KbDiaryPage extends ConsumerStatefulWidget {
   const KbDiaryPage({super.key, this.initialDate});
 
@@ -45,15 +51,11 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
   late String _genDate = _todayCST();
   String? _selected;
 
-  /// Calendar folded to the open day's single week — set by scrolling up
-  /// inside the day pane (reading space wins over the month overview),
-  /// cleared when the reader returns to the top or back to the list.
-  bool _collapsed = false;
-
-  /// Last seen split flag — the fold is phone-only, so entering the wide
-  /// layout must reset [_collapsed] or the visual (always-expanded
-  /// calendar) and the gates (drawerFling, enableRefresh) decouple.
-  bool? _lastSplit;
+  /// The open day's calendar is fully folded to its week (phone reading
+  /// mode). Reported by [_DayScrollView] from its scroll offset; the page
+  /// only routes gestures on it — horizontal day flings take over from
+  /// the drawer gesture once the reader scrolled into reading mode.
+  bool _folded = false;
 
   @override
   void initState() {
@@ -68,58 +70,10 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
     }
   }
 
-  /// Fold/unfold driver for the day pane's scroll: a downward read (finger
-  /// up) collapses once the gesture's accumulated travel passes a small
-  /// threshold — per-frame deltas never fire on a slow drag. Days with no
-  /// or shorter-than-viewport content never produce scroll deltas, so the
-  /// fold also listens at the bottom edge: a damped upward overscroll
-  /// (≥90px) collapses those (user report 2026-11-19). Unfolding stays
-  /// the deliberate damped top pull; the pull-to-refresh only mounts in
-  /// the expanded state, so the three gestures never fight.
-  ///
-  /// Invariant: the bottom-edge pull rides the SAME accumulator as scroll
-  /// travel, and the two paths can never compete — taller content folds
-  /// at the tiny >12 travel in ScrollUpdate (before any overscroll can
-  /// happen), shorter content accumulates only overscroll and folds at
-  /// the ScrollEnd ≥90px check.
-  double _readScroll = 0;
-  double _expandPull = 0;
-
-  bool _onDayPaneScroll(ScrollNotification n) {
-    if (n.depth != 0 || _selected == null) return false;
-    if (n is ScrollStartNotification) {
-      _readScroll = 0;
-      _expandPull = 0;
-    } else if (n is ScrollUpdateNotification) {
-      _readScroll += n.scrollDelta ?? 0;
-      if (_readScroll > 12 && !_collapsed) {
-        setState(() => _collapsed = true);
-      }
-    } else if (n is OverscrollNotification) {
-      // ClampingScrollPhysics reports a top-edge pull as NEGATIVE
-      // overscroll (value - pixels < 0 at min extent) and a bottom-edge
-      // pull as positive (at max extent).
-      if (n.overscroll < 0 && n.metrics.pixels <= 0 && _collapsed) {
-        _expandPull += -n.overscroll;
-      } else if (n.overscroll > 0 &&
-          n.metrics.pixels >= n.metrics.maxScrollExtent &&
-          !_collapsed) {
-        _readScroll += n.overscroll;
-      }
-    } else if (n is ScrollEndNotification) {
-      if (_collapsed ? _expandPull >= 90 : _readScroll >= 90) {
-        setState(() => _collapsed = !_collapsed);
-      }
-      _readScroll = 0;
-      _expandPull = 0;
-    }
-    return false;
-  }
-
   void _shiftMonth(int delta) => setState(() {
         _month = DateTime(_month.year, _month.month + delta, 1);
         _selected = null;
-        _collapsed = false;
+        _folded = false;
       });
 
   /// Fling left/right inside the open day = next/previous day (calendar
@@ -159,12 +113,6 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
     final ym = _ymd(_month).substring(0, 7);
     final diaries = ref.watch(diaryMonthProvider((agentId, ym)));
     final split = MasterDetailScaffold.isSplit(context);
-    // The fold is phone-only — reset it when entering the wide layout
-    // (plain field mutation before the widgets build; no setState).
-    if (_lastSplit == false && split && _collapsed) {
-      _collapsed = false;
-    }
-    _lastSplit = split;
 
     // A run that just finished → reload the month (and the selected
     // day's entry, if shown).
@@ -179,10 +127,10 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
 
     // Wide (tablet landscape): the left column keeps month nav + heat
     // calendar + generate row + the month entries ALWAYS visible; the
-    // selected day's pane docks right (no fold, no swap). Phone keeps the
-    // original fold-on-scroll swap behavior.
+    // selected day's pane docks right (no fold, no swap). Phone opens a
+    // day in one scrolling view instead (further below).
     //
-    // The open day pane renders from its own entry provider and stays
+    // The open day renders from its own entry provider and stays
     // mounted across a month load (a cross-month day fling swaps the
     // month provider to loading) — a whole-body skeleton here used to
     // blank out the text being read.
@@ -195,52 +143,32 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
     // An already-empty day yields nothing on regeneration — the
     // server had no summaries for it (web genDateIsEmpty).
     final genDateEmpty = byDate[_genDate]?.isEmptyDay ?? false;
-    // The fold applies only with a day open — one boolean, three
-    // readers (calendar, generate row, scroll listener's gate).
-    // Phone-only: the wide layout never folds (nothing swaps).
-    final folded = !split && _collapsed && _selected != null;
-    final head = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Column(
-        children: [
-          _MonthNav(month: _month, onShift: _shiftMonth),
-          AnimatedSize(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? AppMotion.reducedFade
-                : const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _HeatCalendar(
-                  month: _month,
-                  byDate: byDate,
-                  selected: _selected ?? _genDate,
-                  collapsed: folded,
-                  onTapDay: (date) => setState(() {
-                    _genDate = date;
-                    _selected = date;
-                  }),
-                ),
-                if (!folded) ...[
-                  const SizedBox(height: 6),
-                  _GenerateRow(
-                    date: _genDate,
-                    running: genRunning,
-                    disabled: genRunning || genDateEmpty,
-                    onPick: _pickDate,
-                    onGenerate: () => ref
-                        .read(diaryGeneratingProvider.notifier)
-                        .start(agentId, _genDate),
-                  ),
-                ],
-              ],
-            ),
+
+    void openDay(String date) => setState(() {
+          _genDate = date;
+          _selected = date;
+          _folded = false;
+        });
+
+    // The head at [foldProgress]: 0 = month grid (the list layout, and
+    // the day view at rest), 1 = folded to the open day's week.
+    Widget calendarHead(double foldProgress) => _CalendarHead(
+          month: _month,
+          byDate: byDate,
+          selected: _selected ?? _genDate,
+          foldProgress: foldProgress,
+          onShiftMonth: _shiftMonth,
+          onTapDay: openDay,
+          generateRow: _GenerateRow(
+            date: _genDate,
+            running: genRunning,
+            disabled: genRunning || genDateEmpty,
+            onPick: _pickDate,
+            onGenerate: () =>
+                ref.read(diaryGeneratingProvider.notifier).start(agentId, _genDate),
           ),
-        ],
-      ),
-    );
+        );
+
     final entriesPane = entries.isEmpty
         ? Center(
             child: Padding(
@@ -268,16 +196,13 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
                       l.diaryListMeta(d.themes.length, d.blindspots.length),
                       maxLines: 1),
                   trailing: RowMetaTime.day(d.date),
-                  onTap: () => setState(() {
-                    _genDate = d.date;
-                    _selected = d.date;
-                  }),
+                  onTap: () => openDay(d.date),
                 );
               },
             ),
           );
     // Month-data chrome for the list area (error / first load); the open
-    // day pane bypasses it entirely.
+    // day view bypasses it entirely.
     Widget monthArea() {
       if (diaries.hasError) return ErrorPane(message: l.chatHistoryError);
       if (diaries.isLoading && list.isEmpty) {
@@ -286,65 +211,98 @@ class _KbDiaryPageState extends ConsumerState<KbDiaryPage> {
       return entriesPane;
     }
 
-    // Left column always: the list + entries (the wide detail pane
-    // lives outside this builder; phone swaps a day pane in below).
-    final body = Column(
-      children: [
-        head,
-        Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant),
-        Expanded(
-          // Phone swap area: the selected day's content, or the list.
-          child: split
-              ? monthArea()
-              : NotificationListener<ScrollNotification>(
-                  onNotification: _onDayPaneScroll,
-                  child: _selected != null
-                      // Day flings (left = next day, right = previous)
-                      // own the horizontal space only once the reader
-                      // scrolled and the calendar folded to its week
-                      // (reading mode); with the month calendar still
-                      // expanded, swipe-right keeps the drawer (see
-                      // drawerFling below) — no double binding.
-                      ? HorizontalFlingDetector(
-                          onFlingLeft: _collapsed ? () => _shiftDay(1) : null,
-                          onFlingRight: _collapsed ? () => _shiftDay(-1) : null,
-                          child: _DayPane(agentId: agentId, date: _selected!,
-                              enableRefresh: !_collapsed,
-                              onClose: () => setState(() {
-                                    _selected = null;
-                                    _collapsed = false;
-                                  })),
-                        )
-                      : monthArea(),
-                ),
-        ),
-      ],
-    );
+    final dayOpen = _selected != null;
+    final dayColor = Theme.of(context).colorScheme.outlineVariant;
+    final Widget listPane = !split && dayOpen
+        // Phone reading mode: one scroll view, the calendar its folding
+        // head. Day flings (left = next day, right = previous) own the
+        // horizontal space only once the calendar folded to its week;
+        // expanded, swipe-right keeps the drawer (drawerFling below).
+        ? HorizontalFlingDetector(
+            onFlingLeft: _folded ? () => _shiftDay(1) : null,
+            onFlingRight: _folded ? () => _shiftDay(-1) : null,
+            child: _DayScrollView(
+              agentId: agentId,
+              month: _month,
+              date: _selected!,
+              headBuilder: calendarHead,
+              onFoldChanged: (folded) {
+                if (folded != _folded) setState(() => _folded = folded);
+              },
+              onClose: () => setState(() {
+                _selected = null;
+                _folded = false;
+              }),
+            ),
+          )
+        // Every other state: the fixed head above a swap area (the
+        // month list on the phone; the list column on wide layouts).
+        : Column(
+            children: [
+              calendarHead(0),
+              Divider(height: 1, color: dayColor),
+              Expanded(child: monthArea()),
+            ],
+          );
 
     // MasterDetailScaffold renders BOTH layouts: wide = list|detail with
     // the selected day docked right; phone = the list alone (the day
-    // swap already lives inside `body` above). The folded day view
-    // (week calendar, reading mode) owns horizontal flings for date
-    // switching; every other state keeps the drawer gesture.
+    // view already lives inside `listPane` above).
     return MasterDetailScaffold(
       appBar: AppBar(
-            leading: ShellDrawerButton.adaptive(context),
-            title: Text(l.kbDiary)),
-      drawerFling: _selected == null || !_collapsed,
+          leading: ShellDrawerButton.adaptive(context),
+          title: Text(l.kbDiary)),
+      drawerFling: !dayOpen || !_folded,
       placeholderIcon: LucideIcons.calendarDays,
       placeholderText: l.kbSelectToView,
-      listPane: body,
-      detail: _selected == null
+      listPane: listPane,
+      detail: !split || !dayOpen
           ? null
-          : _DayPane(
-              agentId: agentId,
-              date: _selected!,
-              onClose: () => setState(() {
-                    _selected = null;
-                    _collapsed = false;
-                  })),
+          : _DayPane(agentId: agentId, date: _selected!, onClose: () => setState(() => _selected = null)),
     );
   }
+}
+
+// ---- collapsing head geometry ----
+// One owner for the numbers the head is DRAWN with and the extents its
+// sliver is LAID OUT with — the two must agree or the head clips.
+const double _cellH = 38; // one calendar week row
+const double _navH = 48; // month nav row
+const double _generateH = 44; // date chip + generate button row
+const double _headTopPad = 8;
+const double _dividerH = 1;
+
+/// Week rows in [month]'s Monday-first grid (4–6).
+int _weekRows(DateTime month) {
+  final leading = DateTime(month.year, month.month, 1).weekday - 1;
+  final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+  return (leading + daysInMonth + 6) ~/ 7;
+}
+
+/// The weekday-label row's height: its text under the ambient font tier
+/// plus the 4+4 vertical padding around it.
+double _dowsHeight(BuildContext context) {
+  final style = Theme.of(context).textTheme.labelSmall;
+  final painter = TextPainter(
+    text: TextSpan(
+        text: weekdayShortLabels(Localizations.localeOf(context).languageCode).first,
+        style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final height = painter.height;
+  painter.dispose();
+  return height + 8;
+}
+
+/// (min, max) extent of the collapsing head: what survives the fold —
+/// nav + labels + the open day's week + divider — and the full month
+/// with the generate row and its breathing room below.
+(double, double) _headExtents({required double dowsHeight, required int rows}) {
+  final card = 2 /* border */ + 8 /* padding */ + dowsHeight;
+  final min = _headTopPad + _navH + card + _cellH + _dividerH;
+  return (min, min + (rows - 1) * _cellH + 6 + _generateH + 8);
 }
 
 class _MonthNav extends StatelessWidget {
@@ -357,26 +315,73 @@ class _MonthNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
-    return Row(
-      children: [
-        IconButton(
-          onPressed: () => onShift(-1),
-          tooltip: l.diaryPrevMonth,
-          icon: const Icon(LucideIcons.chevronLeft, size: 18),
-        ),
-        Expanded(
-          child: Center(
+    return SizedBox(
+      height: _navH,
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => onShift(-1),
+            tooltip: l.diaryPrevMonth,
+            icon: const Icon(LucideIcons.chevronLeft, size: 18),
+          ),
+          Expanded(
+            child: Center(
               child: Text(formatMonthTitle(month, locale: l.localeName),
-                  style: theme.textTheme.titleSmall)),
-        ),
-        IconButton(
-          onPressed: () => onShift(1),
-          tooltip: l.diaryNextMonth,
-          icon: const Icon(LucideIcons.chevronRight, size: 18),
-        ),
-      ],
+                  style: theme.textTheme.titleSmall),
+            ),
+          ),
+          IconButton(
+            onPressed: () => onShift(1),
+            tooltip: l.diaryNextMonth,
+            icon: const Icon(LucideIcons.chevronRight, size: 18),
+          ),
+        ],
+      ),
     );
   }
+}
+
+/// Month nav + heat calendar + generate row: the fixed head of the list
+/// layout, and the content of the collapsing head on the phone day view
+/// (drawn at full size there — the pinned sliver clips it bottom-up).
+class _CalendarHead extends StatelessWidget {
+  const _CalendarHead({
+    required this.month,
+    required this.byDate,
+    required this.selected,
+    required this.foldProgress,
+    required this.onShiftMonth,
+    required this.onTapDay,
+    required this.generateRow,
+  });
+
+  final DateTime month;
+  final Map<String, DailyDiary> byDate;
+  final String selected;
+  final double foldProgress;
+  final ValueChanged<int> onShiftMonth;
+  final ValueChanged<String> onTapDay;
+  final Widget generateRow;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, _headTopPad, 12, 0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _MonthNav(month: month, onShift: onShiftMonth),
+            _HeatCalendar(
+              month: month,
+              byDate: byDate,
+              selected: selected,
+              foldProgress: foldProgress,
+              onTapDay: onTapDay,
+            ),
+            const SizedBox(height: 6),
+            generateRow,
+          ],
+        ),
+      );
 }
 
 /// One month as a 7-column heatmap: shade = themes + blindspots carried
@@ -388,7 +393,7 @@ class _HeatCalendar extends StatelessWidget {
     required this.byDate,
     required this.selected,
     required this.onTapDay,
-    this.collapsed = false,
+    this.foldProgress = 0,
   });
 
   final DateTime month;
@@ -396,9 +401,11 @@ class _HeatCalendar extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onTapDay;
 
-  /// Folded mode: only the selected day's week renders — the month grid
-  /// gives way to the reading surface below.
-  final bool collapsed;
+  /// 0 = month grid, 1 = folded to the open day's week. The head clips
+  /// bottom-up while it collapses on its own; this only drives the
+  /// crossfade of the FIRST row into the open day's week, so the row
+  /// that survives the fold is the week being read.
+  final double foldProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +437,7 @@ class _HeatCalendar extends StatelessWidget {
         border = Border.all(color: scheme.primary, width: 2);
       }
       return SizedBox(
-        height: 38, // compact cells — the swap area below gets the savings
+        height: _cellH, // compact cells — the reading area gets the savings
         child: Padding(
           padding: const EdgeInsets.all(2),
           child: InkWell(
@@ -453,6 +460,28 @@ class _HeatCalendar extends StatelessWidget {
       );
     }
 
+    final weeks = (leading + daysInMonth + 6) ~/ 7;
+    Widget weekRow(int w) => Row(
+          children: [
+            for (var i = 0; i < 7; i++)
+              Expanded(
+                child: w * 7 + i < leading || w * 7 + i >= leading + daysInMonth
+                    ? const SizedBox(height: _cellH)
+                    : cell(w * 7 + i - leading + 1),
+              ),
+          ],
+        );
+
+    // Which grid row the open day sits in. Over the second half of the
+    // collapse the surviving first row crossfades into the open day's
+    // week — unless it already IS that week.
+    final sel = DateTime.tryParse('${selected}T00:00:00');
+    var selWeek = 0;
+    if (sel != null && sel.year == month.year && sel.month == month.month) {
+      selWeek = (sel.day - 1 + leading) ~/ 7;
+    }
+    final fade = selWeek == 0 ? 0.0 : ((foldProgress - 0.5) * 2).clamp(0.0, 1.0);
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: AppRadius.cardBorder,
@@ -469,35 +498,32 @@ class _HeatCalendar extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Center(
-                        child: Text(d,
-                            style: theme.textTheme.labelSmall
-                                ?.copyWith(color: theme.colorScheme.outline))),
+                      child: Text(d,
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: theme.colorScheme.outline)),
+                    ),
                   ),
                 ),
             ],
           ),
-          // The fold swaps the whole month grid for the selected day's
-          // single week row (AnimatedSize smooths the height change).
-          if (collapsed)
-            _foldedWeek(context, cell)
+          if (fade <= 0)
+            weekRow(0)
           else
-            for (var w = 0; w * 7 < leading + daysInMonth; w++)
-              Row(
-                children: [
-                  for (var i = 0; i < 7; i++)
-                    Expanded(
-                      child: w * 7 + i < leading || w * 7 + i >= leading + daysInMonth
-                          ? const SizedBox(height: 38)
-                          : cell(w * 7 + i - leading + 1),
-                    ),
-                ],
-              ),
+            Stack(
+              children: [
+                Opacity(opacity: 1 - fade, child: weekRow(0)),
+                Positioned.fill(
+                  child: Opacity(opacity: fade, child: _foldedWeek(context, cell)),
+                ),
+              ],
+            ),
+          for (var w = 1; w < weeks; w++) weekRow(w),
         ],
       ),
     );
   }
 
-  /// The folded row: the selected day's Monday-first week. Days outside
+  /// The folded row: the open day's Monday-first week. Days outside
   /// [month] render as empty slots (the shared cell() maps its day
   /// number onto this month only); the selected day itself is always in
   /// month, so the fold never hides it.
@@ -511,7 +537,7 @@ class _HeatCalendar extends StatelessWidget {
         for (var i = 0; i < 7; i++)
           Expanded(
             child: DateTime(weekStart.year, weekStart.month, weekStart.day + i).month != month.month
-                ? const SizedBox(height: 38)
+                ? const SizedBox(height: _cellH)
                 : cell(DateTime(weekStart.year, weekStart.month, weekStart.day + i).day),
           ),
       ],
@@ -539,117 +565,348 @@ class _GenerateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: InkWell(
-            onTap: onPick,
-            borderRadius: AppRadius.controlBorder,
-            child: Container(
-              // 44px touch row — matches the generate button beside it.
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.centerLeft,
-              decoration: BoxDecoration(
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: theme.colorScheme.outlineVariant),
+    return SizedBox(
+      height: _generateH,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onPick,
+              borderRadius: AppRadius.controlBorder,
+              child: Container(
+                // 44px touch row — matches the generate button beside it.
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.controlBorder,
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                ),
+                child: Text(date, style: theme.textTheme.bodySmall),
               ),
-              child: Text(date, style: theme.textTheme.bodySmall),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.tonalIcon(
-          onPressed: disabled ? null : onGenerate,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 44),
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            onPressed: disabled ? null : onGenerate,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 44),
+            ),
+            icon: running
+                ? const SizedBox(
+                    width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(LucideIcons.sparkles, size: 14),
+            label: Text(running ? l.diaryGenerating : l.diaryGenerate),
           ),
-          icon: running
-              ? const SizedBox(
-                  width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(LucideIcons.sparkles, size: 14),
-          label: Text(running ? l.diaryGenerating : l.diaryGenerate),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// The selected day's content under the pinned calendar: header (date +
-/// back-to-list + regenerate) and the diary body, inline like the web's
-/// right pane.
+/// The collapsing calendar head of the phone day view. Drawn at full
+/// size on every frame; the pinned sliver clips it bottom-up as the
+/// reader scrolls. No `snap` — the view settles it itself
+/// ([_DayScrollViewState._onScroll]).
+class _CollapsingHeadDelegate extends SliverPersistentHeaderDelegate {
+  const _CollapsingHeadDelegate({
+    required this.minExtent,
+    required this.maxExtent,
+    required this.headBuilder,
+  });
+
+  @override
+  final double minExtent;
+  @override
+  final double maxExtent;
+  final Widget Function(double foldProgress) headBuilder;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final range = maxExtent - minExtent;
+    final progress = range <= 0 ? 0.0 : (shrinkOffset / range).clamp(0.0, 1.0);
+    // The pinned head paints OVER the day content scrolling beneath it —
+    // without an opaque ground the text reads through the calendar.
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Column(
+        children: [
+          Expanded(
+            // The head keeps its FULL height at every progress; this box
+            // shrinks with the sliver and clips it bottom-up. Squeezing the
+            // head instead would overflow its column mid-fold.
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: maxExtent - _dividerH,
+                maxHeight: maxExtent - _dividerH,
+                child: headBuilder(progress),
+              ),
+            ),
+          ),
+          Divider(height: _dividerH, color: Theme.of(context).colorScheme.outlineVariant),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _CollapsingHeadDelegate oldDelegate) => true;
+}
+
+/// A fixed-height pinned strip (the day bar).
+class _FixedHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _FixedHeaderDelegate({required this.height, required this.child});
+
+  final double height;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      // Pinned too — opaque ground so the day content can't read through
+      // the bar while it scrolls underneath.
+      ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: child);
+
+  @override
+  bool shouldRebuild(covariant _FixedHeaderDelegate oldDelegate) => true;
+}
+
+/// Phone reading mode: ONE scroll view holding the collapsing calendar,
+/// the day's bar and the day's content. Scroll offset 0 is "calendar
+/// expanded", so folding and unfolding track the finger; released
+/// between the two rests, the head settles to the nearer one.
+class _DayScrollView extends ConsumerStatefulWidget {
+  const _DayScrollView({
+    required this.agentId,
+    required this.month,
+    required this.date,
+    required this.headBuilder,
+    required this.onFoldChanged,
+    required this.onClose,
+  });
+
+  final String agentId;
+  final DateTime month;
+  final String date;
+
+  /// Draws the calendar head at a fold progress (0 = month grid,
+  /// 1 = folded to the open day's week).
+  final Widget Function(double foldProgress) headBuilder;
+
+  /// True once the calendar is fully folded; the page routes the
+  /// horizontal day flings and the drawer gesture on it.
+  final ValueChanged<bool> onFoldChanged;
+
+  /// Back to the month list — run once the calendar has expanded again.
+  final VoidCallback onClose;
+
+  @override
+  ConsumerState<_DayScrollView> createState() => _DayScrollViewState();
+}
+
+class _DayScrollViewState extends ConsumerState<_DayScrollView> {
+  final _scroll = ScrollController();
+  bool _folded = false;
+
+  /// The head's extents, refreshed each build — [range] is what the
+  /// scroll offset traverses between "expanded" and "folded".
+  double _headMin = 0;
+  double _headMax = 0;
+  double get _range => _headMax - _headMin;
+
+  @override
+  void initState() {
+    super.initState();
+    // A fresh view always starts expanded; tell the page after this
+    // frame (its setState can't run while the tree is building).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onFoldChanged(false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    final p = n.metrics.pixels;
+    if (n is ScrollUpdateNotification) {
+      final folded = p >= _range - 0.5;
+      if (folded != _folded) {
+        _folded = folded;
+        widget.onFoldChanged(folded);
+      }
+    } else if (n is ScrollEndNotification && _scroll.hasClients) {
+      // Released between the two rests: settle to the nearer one. Only
+      // this tail animates — the whole drag tracked the finger. The
+      // activity that just ended still owns the position while this
+      // notification dispatches (a synchronous animateTo gets disposed
+      // before it moves), so start it one frame later.
+      if (p > 0.5 && p < _range - 0.5) {
+        final to = p >= _range / 2 ? _range : 0.0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted ||
+              !_scroll.hasClients ||
+              _scroll.position.isScrollingNotifier.value) {
+            return;
+          }
+          _settle(to);
+        });
+      }
+    }
+    return false;
+  }
+
+  Future<void> _settle(double to) => _scroll.animateTo(
+        to,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+
+  /// Back to the list: expand the calendar first, or the head would snap
+  /// open when the fixed-height layout replaces this view.
+  Future<void> _close() async {
+    if (_scroll.hasClients && _scroll.offset > 0.5) await _settle(0);
+    if (mounted) widget.onClose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final entry = ref.watch(diaryEntryProvider((widget.agentId, widget.date)));
+    final localGen = ref
+        .watch(diaryGeneratingProvider.select((s) => s.contains(widget.date)));
+
+    final d = entry.value;
+    final generating = localGen || (d?.generating ?? false);
+    final regenDisabled = generating || (d != null && !d.generating && d.isEmptyDay);
+
+    // The sliver needs the extents before layout — they come from the
+    // same constants the head is drawn with.
+    final (minExtent, maxExtent) = _headExtents(
+        dowsHeight: _dowsHeight(context), rows: _weekRows(widget.month));
+    _headMin = minExtent;
+    _headMax = maxExtent;
+
+    // The skeleton's lines go straight into this scroll view — the
+    // scrollable SkeletonProse can't (a viewport has no intrinsic size).
+    final (Widget body, bool fill) = entry.when<(Widget, bool)>(
+          loading: () => (
+            const Padding(
+                padding: EdgeInsets.all(16), child: SkeletonProseLines()),
+            false
+          ),
+          error: (e, _) => (ErrorPane(message: l.chatHistoryError), true),
+          data: (day) => (
+            _dayBody(context,
+                agentId: widget.agentId, generating: generating, d: day),
+            false
+          ),
+        );
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: RefreshIndicator(
+        // Pull-to-refresh only arms at scroll offset 0, i.e. with the
+        // calendar fully expanded: a pull from the folded state unfolds
+        // it first, and only pulling on past that refreshes.
+        onRefresh: () =>
+            ref.refresh(diaryEntryProvider((widget.agentId, widget.date)).future),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _CollapsingHeadDelegate(
+                minExtent: minExtent,
+                maxExtent: maxExtent,
+                headBuilder: widget.headBuilder,
+              ),
+            ),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _FixedHeaderDelegate(
+                height: 44,
+                child: _DayBar(
+                  date: widget.date,
+                  generating: generating,
+                  regenDisabled: regenDisabled,
+                  onBack: _close,
+                  onRegenerate: () => ref
+                      .read(diaryGeneratingProvider.notifier)
+                      .start(widget.agentId, widget.date),
+                ),
+              ),
+            ),
+            if (fill)
+              // Centered in whatever room the pinned headers left.
+              SliverFillRemaining(hasScrollBody: false, child: body)
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                sliver: SliverToBoxAdapter(child: body),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The selected day's content for the WIDE layout's docked detail pane:
+/// the day's bar above a refreshing list. (The phone reading mode lives
+/// in [_DayScrollView].)
 class _DayPane extends ConsumerWidget {
-  const _DayPane(
-      {required this.agentId, required this.date, required this.onClose, this.enableRefresh = true});
+  const _DayPane({required this.agentId, required this.date, required this.onClose});
 
   final String agentId;
   final String date;
   final VoidCallback onClose;
 
-  /// Pull-to-refresh mounts only in the expanded state — folded (week
-  /// view), the top pull belongs to the damped calendar expansion.
-  final bool enableRefresh;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     final entry = ref.watch(diaryEntryProvider((agentId, date)));
     final localGen = ref.watch(diaryGeneratingProvider.select((s) => s.contains(date)));
 
     final d = entry.value;
     final generating = localGen || (d?.generating ?? false);
     final regenDisabled = generating || (d != null && !d.generating && d.isEmptyDay);
-    final label = DateTime.tryParse('${date}T00:00:00');
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
-          child: Row(
-            children: [
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: l.kbViewList,
-                onPressed: onClose,
-                icon: const Icon(LucideIcons.arrowLeft, size: 18),
-              ),
-              Expanded(
-                child: Text(
-                  label == null ? date : formatFullDate(label, locale: l.localeName),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: regenDisabled
-                    ? null
-                    : () => ref.read(diaryGeneratingProvider.notifier).start(agentId, date),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                ),
-                icon: generating
-                    ? const SizedBox(
-                        width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(LucideIcons.sparkles, size: 13),
-                label: Text(generating ? l.diaryGenerating : l.chatRegenerate,
-                    style: theme.textTheme.labelMedium),
-              ),
-            ],
-          ),
+        _DayBar(
+          date: date,
+          generating: generating,
+          regenDisabled: regenDisabled,
+          onBack: onClose,
+          onRegenerate: () => ref.read(diaryGeneratingProvider.notifier).start(agentId, date),
         ),
         Expanded(
           child: entry.when(
             loading: () => const SkeletonProse(),
             error: (e, _) => ErrorPane(message: l.chatHistoryError),
-            data: (d) => _DayPaneBody(
-              agentId: agentId,
-              enableRefresh: enableRefresh,
-              onRefresh: () =>
-                  ref.refresh(diaryEntryProvider((agentId, date)).future),
-              generating: generating,
-              d: d,
+            data: (d) => RefreshIndicator(
+              onRefresh: () => ref.refresh(diaryEntryProvider((agentId, date)).future),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                children: [
+                  _dayBody(context, agentId: agentId, generating: generating, d: d),
+                ],
+              ),
             ),
           ),
         ),
@@ -658,56 +915,84 @@ class _DayPane extends ConsumerWidget {
   }
 }
 
-class _DayPaneBody extends StatelessWidget {
-  const _DayPaneBody(
-      {required this.agentId,
-      required this.enableRefresh,
-      required this.onRefresh,
-      required this.generating,
-      this.d});
+/// The open day's bar: date + back + regenerate.
+class _DayBar extends StatelessWidget {
+  const _DayBar({
+    required this.date,
+    required this.generating,
+    required this.regenDisabled,
+    required this.onBack,
+    required this.onRegenerate,
+  });
 
-  final String agentId;
-  final bool enableRefresh;
-  final Future<void> Function() onRefresh;
+  final String date;
   final bool generating;
-  final DailyDiary? d;
+  final bool regenDisabled;
+  final VoidCallback onBack;
+  final VoidCallback onRegenerate;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
-    // Local promotion — `this.d` can't flow-narrow after the null branch.
-    final day = d;
-    final list = ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-      children: [
-        if (generating)
-          _GeneratingHint()
-        else if (day == null)
-          EmptyState(icon: LucideIcons.calendarDays, message: l.diaryNoDiary)
-        else if (day.isEmptyDay)
-          EmptyState(
-              icon: LucideIcons.calendarOff,
-              message: day.overview.isEmpty ? l.diaryNoThemes : day.overview)
-        else
-          DiaryContent(diary: day, agentId: agentId),
-      ],
-    );
-    // The indicator stays mounted in both modes: flipping this slot
-    // between RefreshIndicator(ListView) and bare ListView swaps the
-    // runtimeType and rebuilds the whole subtree — scroll position and an
-    // in-progress drag lost mid-fold. The pull is disarmed via the
-    // notification predicate instead.
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      notificationPredicate:
-          enableRefresh ? defaultScrollNotificationPredicate : (_) => false,
-      child: list,
+    final theme = Theme.of(context);
+    final label = DateTime.tryParse('${date}T00:00:00');
+    return SizedBox(
+      height: 44,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
+        child: Row(
+          children: [
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: l.kbViewList,
+              onPressed: onBack,
+              icon: const Icon(LucideIcons.arrowLeft, size: 18),
+            ),
+            Expanded(
+              child: Text(
+                label == null ? date : formatFullDate(label, locale: l.localeName),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: regenDisabled ? null : onRegenerate,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+              ),
+              icon: generating
+                  ? const SizedBox(
+                      width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(LucideIcons.sparkles, size: 13),
+              label: Text(generating ? l.diaryGenerating : l.chatRegenerate,
+                  style: theme.textTheme.labelMedium),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
+/// What the open day shows below its bar — one definition for both
+/// layouts.
+Widget _dayBody(BuildContext context,
+    {required String agentId, required bool generating, DailyDiary? d}) {
+  final l = AppLocalizations.of(context)!;
+  if (generating) return const _GeneratingHint();
+  if (d == null) return EmptyState(icon: LucideIcons.calendarDays, message: l.diaryNoDiary);
+  if (d.isEmptyDay) {
+    return EmptyState(
+        icon: LucideIcons.calendarOff,
+        message: d.overview.isEmpty ? l.diaryNoThemes : d.overview);
+  }
+  return DiaryContent(diary: d, agentId: agentId);
+}
+
 class _GeneratingHint extends StatelessWidget {
+  const _GeneratingHint();
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

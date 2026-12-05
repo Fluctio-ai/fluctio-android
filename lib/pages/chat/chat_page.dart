@@ -6,12 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
+import '../../api/api_client.dart';
 import '../../chat/chat_controller.dart';
 import '../../chat/chat_engine.dart';
 import '../../chat/models.dart';
+import '../../chat/rewind.dart';
 import '../../chat/slash_commands.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/breakpoints.dart';
@@ -28,6 +31,9 @@ import 'composer.dart';
 import 'message_list.dart';
 import 'panels.dart';
 import 'workspace_panel.dart';
+
+/// Attachment source picked in the composer's paperclip sheet.
+enum _AttachSource { files, images, camera }
 
 /// Chat tab: agent picker in the app bar, transcript, composer, and the
 /// sessions / todo sheets. The transcript state lives in
@@ -51,6 +57,10 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage>
     with WidgetsBindingObserver, RouteAware {
   final _input = TextEditingController();
+
+  /// Handed to the Composer: a 重发 refill raises the keyboard through it
+  /// without hunting down the field's context.
+  final _inputFocus = FocusNode();
   final List<String> _pendingImages = [];
   final List<PendingAttachment> _pendingFiles = [];
 
@@ -66,6 +76,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// combined in-memory payload from ballooning across many files.
   static const _maxTotalBytes = 110 * 1024 * 1024;
   bool _routeSessionOpened = false;
+
+  int get _attachCount => _pendingImages.length + _pendingFiles.length;
+
+  bool get _attachFull => _attachCount >= _maxAttachments;
+
+  /// Rewind target armed by "重发" (contract §5 rewind): the user turn the
+  /// next send cuts back to. null = the composer sends normally. That
+  /// turn's text, images and attachments are already sitting in the
+  /// composer, so arming only has to carry the destination.
+  UserEntry? _resendTarget;
+
+  /// Conversation [_resendTarget] points into (`<agentId>|<sessionId>`) —
+  /// a rewind only means something on the conversation it belongs to.
+  String? _resendSession;
+
+  /// A rewind send is in flight (history probe + cut + send).
+  bool _resending = false;
+
+  /// This page's route — the reveal listener hangs off its
+  /// secondaryAnimation so a share stamped while the picker covered the
+  /// page gets absorbed once the destination page surfaces.
+  PageRoute<void>? _shareRoute;
 
   /// Docked workspace panel width (tablet split layout). Right-anchored;
   /// the drag handle adjusts it. A ValueNotifier keeps per-frame drag
@@ -92,11 +124,32 @@ class _ChatPageState extends ConsumerState<ChatPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // RouteAware registration needs the route, which only exists here.
-    routeObserver.subscribe(this, ModalRoute.of(context) as PageRoute<void>);
+    final route = ModalRoute.of(context) as PageRoute<void>;
+    routeObserver.subscribe(this, route);
+    // A destination stamped while the picker covers this page is
+    // absorbed only after the page surfaces (see _absorbShare). go()
+    // swaps or reuses routes without a fresh didChangeDependencies, so
+    // watch the route's own reveal and retry once the frame settles.
+    if (!identical(_shareRoute, route)) {
+      _shareRoute?.secondaryAnimation?.removeStatusListener(_onShareRouteRevealed);
+      _shareRoute = route;
+      route.secondaryAnimation?.addStatusListener(_onShareRouteRevealed);
+    }
     // Catch up on a share that arrived while this page wasn't listening
     // (build's ref.listen only fires on changes, never replays current
-    // state).
-    _checkPendingShare();
+    // state). Deferred past the frame — absorbing writes provider state,
+    // which Riverpod rejects inside a widget lifecycle.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkPendingShare();
+    });
+  }
+
+  /// The route above fully cleared (picker popped, destination arrived):
+  /// a targeted share that was waiting for this page can land now.
+  void _onShareRouteRevealed(AnimationStatus status) {
+    if (status != AnimationStatus.dismissed || !mounted) return;
+    final share = ref.read(pendingShareProvider);
+    if (share?.targetKey != null) _absorbShare(share);
   }
 
   /// Gatekeeper for inbound shares: one still awaiting a choice goes to
@@ -111,7 +164,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (share == null) return;
     if (share.targetKey == null) {
       // Awaiting a destination (e.g. login just completed under a share
-      // that arrived while logged out) — hand it to the picker.
+      // that arrived while logged out) — hand it to the picker. The root
+      // state listener may have pushed it in this same frame, before the
+      // Navigator applied the route; go_router's own state already knows.
+      if (GoRouter.maybeOf(context)?.state.matchedLocation == '/share-target') {
+        return;
+      }
       context.push('/share-target');
       return;
     }
@@ -120,9 +178,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   @override
   void dispose() {
+    _shareRoute?.secondaryAnimation?.removeStatusListener(_onShareRouteRevealed);
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _input.dispose();
+    _inputFocus.dispose();
     _panelWidth.dispose();
     super.dispose();
   }
@@ -225,14 +285,25 @@ class _ChatPageState extends ConsumerState<ChatPage>
     'mp4': 'video/mp4',
   };
 
-  Future<void> _pickAttachments() async {
+  /// Data-URL MIME for an image pick. The extension list names the
+  /// common formats; an image-filtered pick can still surface others
+  /// (avif, tiff), so fall back to `image/<ext>`.
+  static String _imageMime(String ext) =>
+      'image/${ext == 'jpg' || ext.isEmpty ? 'jpeg' : ext}';
+
+  /// Append one image to the composer strip as a data URL.
+  void _addPendingImage(String mime, Uint8List bytes) {
+    setState(() => _pendingImages.add('data:$mime;base64,${base64Encode(bytes)}'));
+  }
+
+  Future<void> _pickAttachments({bool imagesOnly = false}) async {
     final l = AppLocalizations.of(context);
     try {
       // 10.x API — 11.x drops .platform but assumes the host enables
       // AGP built-in Kotlin, which this project deliberately doesn't
       // (gradle.properties android.builtInKotlin=false).
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.any,
+        type: imagesOnly ? FileType.image : FileType.any,
         allowMultiple: true,
         withData: true,
       );
@@ -241,7 +312,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       for (final f in result.files) {
         final bytes = f.bytes;
         if (bytes == null) continue;
-        if (_pendingImages.length + _pendingFiles.length >= _maxAttachments) {
+        if (_attachFull) {
           notice = l?.chatAttachLimit;
           break;
         }
@@ -254,9 +325,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
           continue;
         }
         final ext = f.extension?.toLowerCase() ?? '';
-        if (_imageExtensions.contains(ext)) {
+        // An image-only pick routes every result to the vision channel —
+        // the image filter can surface formats the extension list omits
+        // (avif, tiff).
+        if (imagesOnly || _imageExtensions.contains(ext)) {
           var payload = bytes;
-          var mime = 'image/${ext == 'jpg' ? 'jpeg' : ext}';
+          var mime = _imageMime(ext);
           if (_reencodeExtensions.contains(ext)) {
             final out = await _reencode(f.path);
             if (out != null) {
@@ -264,7 +338,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
               mime = 'image/jpeg';
             }
           }
-          setState(() => _pendingImages.add('data:$mime;base64,${base64Encode(payload)}'));
+          _addPendingImage(mime, payload);
         } else {
           setState(() => _pendingFiles.add(PendingAttachment(
             name: f.name,
@@ -282,14 +356,100 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
+  /// Camera shot for the vision channel — re-encoded to the same 1568px
+  /// budget the file picker uses (raw camera files are huge).
+  Future<void> _pickFromCamera() async {
+    final l = AppLocalizations.of(context);
+    try {
+      final shot = await ImagePicker().pickImage(source: ImageSource.camera);
+      if (shot == null || !mounted) return;
+      if (_attachFull) {
+        if (l != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(l.chatAttachLimit)));
+        }
+        return;
+      }
+      // Compress first — the raw shot is only read when the codec refuses
+      // the path (an uncompressed camera file is several MB otherwise).
+      final out = await _reencode(shot.path);
+      final bytes = out ?? await shot.readAsBytes();
+      if (!mounted) return;
+      _addPendingImage(
+          out != null ? 'image/jpeg' : (shot.mimeType ?? 'image/jpeg'), bytes);
+    } catch (_) {
+      if (mounted && l != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l.chatCameraError)));
+      }
+    }
+  }
+
+  /// Attachment source chooser: all files (the old default), a
+  /// photos-only pick, or the camera.
+  Future<void> _showAttachMenu() async {
+    final source = await showModalBottomSheet<_AttachSource>(
+      context: context,
+      showDragHandle: true,
+      barrierColor: AppTheme.scrimColor,
+      builder: (sheetContext) {
+        final l = AppLocalizations.of(sheetContext)!;
+        final theme = Theme.of(sheetContext);
+        final entries = [
+          (LucideIcons.folderOpen, l.chatAttachFiles, _AttachSource.files),
+          (LucideIcons.image, l.chatAttachImages, _AttachSource.images),
+          (LucideIcons.camera, l.chatAttachCamera, _AttachSource.camera),
+        ];
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                child: Text(l.chatAttach, style: theme.textTheme.labelLarge),
+              ),
+              for (final (icon, label, value) in entries)
+                ListTile(
+                  leading: Icon(icon, size: 20),
+                  title: Text(label),
+                  onTap: () => Navigator.of(sheetContext).pop(value),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (source) {
+      case null:
+        return;
+      case _AttachSource.files:
+        await _pickAttachments();
+      case _AttachSource.images:
+        await _pickAttachments(imagesOnly: true);
+      case _AttachSource.camera:
+        await _pickFromCamera();
+    }
+  }
+
   /// Inbound share from another app (share_receiver): images/files join
   /// the pending strip under the same caps as the file picker, text
   /// joins the input. Matches on the share's own [PendingShare.targetKey]
   /// against the currently-open session; the picker drives openSession
   /// itself, so by absorb time the active session is already the target.
   void _absorbShare(PendingShare? share) {
-    if (share == null || share.targetKey == null) return;
+    if (!mounted || share == null || share.targetKey == null) return;
     if (share.targetKey != ref.read(chatStoreProvider).activeKey) return;
+    // Never absorb into a page the user can't see: a share stamped while
+    // the picker covers this page must land on the page that survives the
+    // go() to the destination — otherwise the draft dies with the stale
+    // page and the share is lost (the picker's openSession has already
+    // made activeKey match here). secondaryAnimation is > 0 while any
+    // route sits on top, including the picker's exit animation; the
+    // reveal listener retries once the route clears.
+    final route = ModalRoute.of(context);
+    if (route != null && (route.secondaryAnimation?.value ?? 0) > 0) return;
     ref.read(pendingShareProvider.notifier).clear();
     // The store's activeKey is this share's target — latch so a reused
     // element with a stale widget.openSid doesn't re-open a different
@@ -300,14 +460,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     String? notice;
     setState(() {
       for (final img in share.images) {
-        if (_pendingImages.length + _pendingFiles.length >= _maxAttachments) {
+        if (_attachFull) {
           notice = l?.chatAttachLimit;
           break;
         }
         _pendingImages.add(img);
       }
       for (final f in share.files) {
-        if (_pendingImages.length + _pendingFiles.length >= _maxAttachments) {
+        if (_attachFull) {
           notice = l?.chatAttachLimit;
           break;
         }
@@ -356,9 +516,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
   void _send() {
     final text = _input.text.trim();
     if (text.isEmpty && _pendingImages.isEmpty && _pendingFiles.isEmpty) return;
+    // One rewind at a time — a second tap would race the first.
+    if (_resending) return;
     HapticFeedback.lightImpact();
-    // Ride the local chat-only override on the first send (the row
-    // doesn't exist yet for a PATCH; the server persists params.chatOnly).
+    // A rewind target turns this send into "cut back to that turn, then
+    // send" (contract §5 rewind) instead of a plain append.
+    final target = _resendTarget;
+    if (target != null) {
+      _sendRewind(target, text);
+      return;
+    }
+    // Ride the local chat-only override on the first send (the
+    // row doesn't exist yet for a PATCH; the server persists params.chatOnly).
     final key = ref.read(chatStoreProvider).activeKey;
     final pendingOnly =
         key == null ? null : _chatOnlyLocal[key.substring(key.indexOf('|') + 1)];
@@ -372,6 +541,95 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _pendingImages.clear();
       _pendingFiles.clear();
     });
+  }
+
+  /// "重发" on a user turn: that turn's text, images and still-data
+  /// attachments drop back into the composer for review (web handleRetry
+  /// parity) and the hint row names what sending will do. Nothing leaves
+  /// the device until the user taps send.
+  void _armResend(UserEntry entry) {
+    if (entry.pendingSteer || entry.failed) return;
+    setState(() {
+      _resendTarget = entry;
+      _resendSession = ref.read(chatStoreProvider).activeKey;
+      // The composer becomes that message — typed-but-unsent text gives
+      // way, exactly like the web's refill.
+      _input.text = entry.text;
+      _pendingImages
+        ..clear()
+        ..addAll(entry.imageUrls);
+      _pendingFiles
+        ..clear()
+        ..addAll(entry.attachments.where((a) => a.url.isNotEmpty));
+    });
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _inputFocus.requestFocus();
+  }
+
+  /// Send with a rewind target armed (contract §5 rewind): the turn and
+  /// everything after it get cut server-side, the transcript mirrors the
+  /// cut, then this text goes out as the fresh turn. The draft clears
+  /// optimistically and comes back whole — target included — whenever
+  /// nothing was sent (a local guard, an unplaceable target, a 409).
+  Future<void> _sendRewind(UserEntry target, String text) async {
+    final key = ref.read(chatStoreProvider).activeKey;
+    final pendingOnly =
+        key == null ? null : _chatOnlyLocal[key.substring(key.indexOf('|') + 1)];
+    final draftText = _input.text;
+    final images = List.of(_pendingImages);
+    final files = List.of(_pendingFiles);
+    setState(() {
+      _input.clear();
+      _pendingImages.clear();
+      _pendingFiles.clear();
+      _resendTarget = null;
+      _resending = true;
+    });
+    var sent = false;
+    try {
+      sent = await ref.read(chatStoreProvider.notifier).resendFrom(target, text,
+          images: images,
+          attachments: files,
+          chatOnly: pendingOnly,
+          thinking: _thinkingEnabled);
+    } catch (e) {
+      if (!mounted) return;
+      _showResendError(e);
+    } finally {
+      if (mounted) {
+        // Only the conversation the target belongs to gets its draft back;
+        // the user has switched away otherwise, and it would land in the
+        // wrong chat.
+        final keepDraft = ref.read(chatStoreProvider).activeKey == key;
+        setState(() {
+          _resending = false;
+          if (!sent && keepDraft) {
+            _resendTarget = target;
+            _resendSession = key;
+            _input.text = draftText;
+            _pendingImages.addAll(images);
+            _pendingFiles.addAll(files);
+          }
+        });
+      }
+    }
+  }
+
+  /// Rewind failures in the product's own words; everything else reads
+  /// through the generic API error copy.
+  void _showResendError(Object e) {
+    final l = AppLocalizations.of(context)!;
+    final String? message = switch (e) {
+      RewindLocateException() => l.chatResendLocateFailed,
+      RewindRejectedException(code: 'turn_in_flight') => l.chatRewindBusy,
+      RewindRejectedException(code: 'has_fork_children') => l.chatRewindForked,
+      _ => null,
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } else {
+      showApiError(context, e);
+    }
   }
 
   void _steer() {
@@ -433,6 +691,23 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
     final selected = agents.selected!;
     final store = ref.watch(chatStoreProvider);
+    // 重发 exists only on a gateway that implements in-place rewind
+    // (contract §5 rewind). The probe rides along here so it starts with
+    // the first frame — reading it lazily at long-press would hide the
+    // entry the first time around.
+    final rewindSupported =
+        ref.watch(chatRewindSupportedProvider).asData?.value ?? false;
+    // A rewind target only means something on the conversation it points
+    // into. Switching sessions, or a turn starting there by another path
+    // (cron reply, steer echo), disarms it — the composer's send would
+    // otherwise steer an unrelated turn while the hint promised a rewind.
+    ref.listen(
+        chatStoreProvider.select((s) => (s.activeKey, s.active?.turnActive ?? false)),
+        (prev, next) {
+      if (_resendTarget != null && (next.$1 != _resendSession || next.$2)) {
+        setState(() => _resendTarget = null);
+      }
+    });
     // Slash-menu skill catalog (global + this agent's installs); empty
     // while loading/offline — the palette then shows commands only.
     final slashSkills = ref.watch(slashSkillsProvider).value ?? const <SkillInfo>[];
@@ -540,11 +815,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
                           : MessageList(
                               key: ValueKey(ref.watch(chatStoreProvider).activeKey),
                               state: active,
-                              jumpSeq: widget.jumpSeq),
+                              jumpSeq: widget.jumpSeq,
+                              onResend:
+                                  rewindSupported && !readOnly ? _armResend : null),
                     ),
                   ),
+                  // Upstream retry tier (contract §4 `reconnecting`): a
+                  // quiet line above the composer while the server rides
+                  // out a provider hiccup or 429 backoff. The client-link
+                  // banner above the transcript owns the disconnect case;
+                  // this one only shows while that phase is healthy.
+                  if (active.turnActive &&
+                      active.phase != TurnPhase.reconnecting &&
+                      active.statusHint.isNotEmpty)
+                    _RetryPill(
+                      attempt: active.statusHint,
+                      rateLimited: active.statusReason == 'rate_limit',
+                    ),
                   _SlashPalette(
-                    matches: readOnly
+                    // Hidden while a rewind is armed: a palette pick
+                    // dispatches straight through send(), which would
+                    // append instead of rewinding.
+                    matches: readOnly || _resendTarget != null
                         ? const []
                         : matchSlashCommands(_input.text, skills: slashSkills),
                     enabled: !active.turnActive || _input.text.trim().isNotEmpty,
@@ -606,7 +898,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       ),
                       Composer(
                         controller: _input,
+                        focusNode: _inputFocus,
                         state: active,
+                        resendArmed: _resendTarget != null,
+                        onCancelResend: () => setState(() => _resendTarget = null),
                         pendingImages: _pendingImages,
                         pendingFiles: _pendingFiles,
                         chatOnly: chatOnly,
@@ -617,7 +912,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         onToggleThinking: (on) =>
                             setState(() => _thinkingEnabled = on),
                         onChanged: () => setState(() {}),
-                        onPickAttachments: _pickAttachments,
+                        onPickAttachments: _showAttachMenu,
                         onRemoveImage: (i) => setState(() => _pendingImages.removeAt(i)),
                         onRemoveFile: (i) => setState(() => _pendingFiles.removeAt(i)),
                         onSend: _send,
@@ -758,6 +1053,51 @@ class _ReconnectBanner extends StatelessWidget {
                 ?.copyWith(color: theme.colorScheme.onSecondaryContainer),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The server's upstream retry tier in progress (model provider
+/// connection loss, or a 429 throttle with `reason:"rate_limit"`): one
+/// quiet pill above the composer, gone on the first progress frame.
+/// Web parity for the streaming pill (`chat-screen.tsx:2907`), without
+/// the loop animation — this app already runs one loop (typing dots)
+/// and DESIGN.md caps a screen at two.
+class _RetryPill extends StatelessWidget {
+  const _RetryPill({required this.attempt, required this.rateLimited});
+
+  final String attempt;
+  final bool rateLimited;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context)!;
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(rateLimited ? LucideIcons.timer : LucideIcons.refreshCw,
+                  size: 14, color: scheme.outline),
+              const SizedBox(width: 6),
+              Text(
+                rateLimited ? l.chatRateLimited(attempt) : l.chatRetrying(attempt),
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

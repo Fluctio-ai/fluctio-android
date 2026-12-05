@@ -5,9 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../kb/kb_editor_page.dart';
+import '../kb/todo_views.dart' show TodoBody;
 
 
 import '../../chat/chat_controller.dart';
+import '../../chat/chat_repo.dart';
 import '../../chat/models.dart';
 import '../../files/file_preview.dart';
 import '../../files/workspace_files.dart';
@@ -307,11 +309,26 @@ Future<void> showTodoSheet(BuildContext context) {
 class _TodoSheet extends ConsumerWidget {
   const _TodoSheet();
 
+  /// Archive-and-clear (contract §5). Whether it succeeded or failed the
+  /// sheet re-reads: on failure the live file is still the truth, on
+  /// success it is now empty.
+  Future<void> _clear(
+      BuildContext context, WidgetRef ref, String agentId, String sessionId) async {
+    try {
+      await ref.read(chatRepoProvider).clearTodo(agentId, sessionId);
+    } catch (e) {
+      if (context.mounted) showApiError(context, e);
+    }
+    if (context.mounted) ref.invalidate(todoProvider((agentId, sessionId)));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
     final activeKey = ref.watch(chatStoreProvider.select((s) => s.activeKey));
+    final turnActive =
+        ref.watch(chatStoreProvider.select((s) => s.active?.turnActive ?? false));
     final agentId = splitSessionKey(activeKey)?.agentId;
     final sessionId = splitSessionKey(activeKey)?.sessionId;
     final todo = agentId == null || sessionId == null
@@ -329,11 +346,24 @@ class _TodoSheet extends ConsumerWidget {
               child: Row(
                 children: [
                   Expanded(child: Text(l.chatTodo, style: Theme.of(context).textTheme.titleMedium)),
-                  if (agentId != null && sessionId != null)
+                  if (agentId != null && sessionId != null) ...[
+                    // A list the user no longer tracks: the server archives
+                    // todo.md to a dated snapshot and clears the live file
+                    // (contract §5, web progress-panel dismiss). Kept off
+                    // an empty list — nothing to archive — and off a
+                    // running turn, whose end-of-turn reconciliation still
+                    // owns the file (web hides the dismiss while sending).
+                    if (!turnActive && (todo?.value?.items.isNotEmpty ?? false))
+                      IconButton(
+                        tooltip: l.chatTodoClear,
+                        icon: const Icon(LucideIcons.archive, size: 18),
+                        onPressed: () => _clear(context, ref, agentId, sessionId),
+                      ),
                     IconButton(
                       icon: const Icon(LucideIcons.refreshCw, size: 18),
                       onPressed: () => ref.invalidate(todoProvider((agentId, sessionId))),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -383,7 +413,7 @@ class _TodoSheet extends ConsumerWidget {
                                     ? scheme.outline
                                     : scheme.primary,
                               ),
-                              title: Text(item.text, style: style),
+                              title: TodoBody(text: item.text, style: style),
                             );
                           },
                         );

@@ -388,10 +388,11 @@ class _TodoTileState extends ConsumerState<_TodoTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Text(
-                _fullText ?? todo.title,
-                // Full text wraps — the list is the primary surface for reading
-                // todo content, so nothing is ellipsized away.
+              // Full text wraps — the list is the primary surface for reading
+              // todo content, so nothing is ellipsized away. Markdown
+              // bodies render; plain ones stay the bare Text they were.
+              child: TodoBody(
+                text: _fullText ?? todo.title,
                 style: done
                     ? TextStyle(
                         decoration: TextDecoration.lineThrough,

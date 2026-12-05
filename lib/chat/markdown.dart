@@ -68,6 +68,21 @@ final List<MarkdownBlockComponent> markdownBlockComponents = [
   _mermaidBlock,
 ];
 
+/// Cheap gate for list rows: does [text] use any markdown the renderer
+/// would change? Rows that are plain (most todos are one plain line)
+/// skip the markdown pipeline entirely — gpt_markdown per row is not
+/// free — and keep the bare-Text look they always had.
+///
+/// Deliberately conservative about "plain": it only has to be right that
+/// a plain sentence answers false. A stray marker that sends plain text
+/// down the markdown path still renders as itself.
+final RegExp _mdSyntaxRe = RegExp(
+  r'\*\*|__|~~|`|\[[^\]]+\]\([^)]*\)|^\s{0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>)|\|.+\||^\s{0,3}([-*_]\s*){3,}$',
+  multiLine: true,
+);
+
+bool hasMarkdownSyntax(String text) => _mdSyntaxRe.hasMatch(text);
+
 /// `\ ` (control space) draws as a red missing-glyph box in TeX
 /// engines — `\,` renders cleanly (ticket 07).
 String _normalizeTex(String tex) => tex.replaceAll('\\ ', '\\, ');
@@ -153,11 +168,15 @@ String normalizeMarkdownBlocks(String md) {
 /// which runs at span-build time, not tap time). The body is pinned to
 /// AppType.transcript with no per-surface size param — the surfaces
 /// can't silently re-diverge (user call 2026-11-21: readers joined the
-/// chat size).
+/// chat size). [styleOverlay] is the one sanctioned exception: a row
+/// that mints its own text style (list tiles with a struck "done" look)
+/// merges that onto the body, so a rendered row keeps its siblings'
+/// metrics and state styling.
 GptMarkdownConfig markdownConfig(
   BuildContext context, {
   void Function(String href)? onTapLink,
   ImageBuilder? imageBuilder,
+  TextStyle Function(TextStyle body)? styleOverlay,
 }) =>
     GptMarkdownConfig(
       onLinkTap: onTapLink == null ? null : (url, _) => onTapLink(url),
@@ -170,13 +189,18 @@ GptMarkdownConfig markdownConfig(
       // gives the bold a 200-unit landing. Light keeps bodyMedium's
       // w400. Variable families interpolate the wght axis; static
       // ones snap to their nearest face.
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          fontSize: AppType.transcript,
-          height: AppTheme.zhBodyHeight(context),
-          fontWeight: Theme.of(context).brightness == Brightness.dark
-              ? const FontWeight(375)
-              : null),
+      style: _overlay(
+          Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: AppType.transcript,
+                height: AppTheme.zhBodyHeight(context),
+                fontWeight: Theme.of(context).brightness == Brightness.dark
+                    ? const FontWeight(375)
+                    : null),
+          styleOverlay),
     );
+
+TextStyle? _overlay(TextStyle? base, TextStyle Function(TextStyle body)? overlay) =>
+    base == null || overlay == null ? base : overlay(base);
 
 /// The shared GptMarkdown construction — every boxed surface in this
 /// file goes through here so a fork-parameter change (normalize, KaTeX
@@ -206,12 +230,13 @@ Widget transcriptMarkdown(
   String data, {
   void Function(String href)? onTapLink,
   ImageBuilder? imageBuilder,
+  TextStyle Function(TextStyle body)? styleOverlay,
 }) =>
     GptMarkdownTheme(
       gptThemeData: _whisperHeadingTheme(context),
       child: _gptBody(
           markdownConfig(context,
-              onTapLink: onTapLink, imageBuilder: imageBuilder),
+              onTapLink: onTapLink, imageBuilder: imageBuilder, styleOverlay: styleOverlay),
           data),
     );
 

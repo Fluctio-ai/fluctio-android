@@ -17,6 +17,7 @@ import 'chat_engine.dart';
 import 'chat_repo.dart';
 import 'chat_routes.dart';
 import 'models.dart';
+import 'rewind.dart';
 import 'slash_commands.dart';
 import 'turn_notify.dart';
 
@@ -254,6 +255,23 @@ final slashSkillsProvider = FutureProvider<List<SkillInfo>>((ref) async {
 
 final todoProvider = FutureProvider.family<TodoData, (String, String)>((ref, key) {
   return ref.watch(chatRepoProvider).todo(key.$1, key.$2);
+});
+
+// ---------------------------------------------------------------------------
+// Rewind capability — does this gateway implement in-place rewind
+// (contract §5 rewind)?
+// ---------------------------------------------------------------------------
+
+/// Probed once per server + account and re-run when either changes. The
+/// route check needs no real session — the 405 is answered before any
+/// handler runs — so the placeholder key keeps the probe independent of
+/// the open conversation. False hides the resend entry (the endpoint is
+/// still 待后端实现 on most deployments).
+final chatRewindSupportedProvider = FutureProvider<bool>((ref) {
+  final auth = ref.watch(
+      authControllerProvider.select((s) => (s.status, s.baseUrl, s.sid)));
+  if (auth.$1 != AuthStatus.loggedIn) return false;
+  return ref.watch(chatRepoProvider).supportsRewind();
 });
 
 // ---------------------------------------------------------------------------
@@ -676,6 +694,97 @@ class ChatStoreController extends Notifier<ChatStore> {
     final (agentId, sessionId) = (parts.agentId, parts.sessionId);
     unawaited(_runSend(agentId, sessionId, last.text, last.images, attachments,
         rollback: true));
+  }
+
+  /// History pages walked to place a live (seq-less) rewind target:
+  /// 200 rows each, so five pages reach ~1000 messages back.
+  static const _rewindMaxPages = 5;
+
+  /// Resend from an earlier user turn — in-place rewind (contract §5
+  /// rewind). The server drops that turn and everything after it, the
+  /// transcript mirrors the cut, then the (possibly edited) text leaves
+  /// through the normal send path. Nothing is forked and nothing is
+  /// appended twice: the conversation simply continues from the chosen
+  /// message.
+  ///
+  /// Throws [RewindLocateException] when the target can't be placed and
+  /// [RewindRejectedException] when the gateway refuses (409); other
+  /// DioExceptions propagate. Every throw happens BEFORE anything is cut,
+  /// so the caller can put the draft back untouched. Returns false when a
+  /// local guard (mid-turn, read-only session, switched away while the
+  /// history pages loaded) stopped it without sending — same restore duty.
+  Future<bool> resendFrom(
+    UserEntry target,
+    String text, {
+    List<String> images = const [],
+    List<PendingAttachment> attachments = const [],
+    bool? chatOnly,
+    bool? thinking,
+  }) async {
+    final key = state.activeKey;
+    if (key == null) return false;
+    final engine = _engines[key];
+    // A rewind cuts a settled conversation. Mid-turn the composer offers
+    // stop/steer, not send.
+    if (engine == null || engine.phase != TurnPhase.idle) return false;
+    final parts = splitSessionKey(key);
+    if (parts == null) return false;
+    if (_isReadOnlySession(parts.sessionId)) return false;
+    // Fork-inherited turns (seq<0) live in the parent's archive — not
+    // this session's to cut.
+    final ownSeq = target.seq;
+    if (ownSeq != null && ownSeq < 0) return false;
+    final (agentId, sessionId) = (parts.agentId, parts.sessionId);
+    final beforeSeq = await _resolveBeforeSeq(agentId, sessionId, engine, target);
+    // History pages take a round trip; the user may have moved on.
+    if (!ref.mounted || state.activeKey != key || engine.phase != TurnPhase.idle) return false;
+    try {
+      await ref.read(chatRepoProvider).rewind(agentId, sessionId, beforeSeq);
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      final code = body is Map ? body['code'] as String? : null;
+      if (e.response?.statusCode == 409 && code != null) throw RewindRejectedException(code);
+      rethrow;
+    }
+    if (!ref.mounted || state.activeKey != key) return false;
+    if (!engine.truncateFrom(target.key) && !engine.truncateFromSeq(beforeSeq)) {
+      // A reload re-minted the keys since the target was picked. The cut
+      // is right server-side; resync from the now-truncated archive.
+      try {
+        final page = await ref.read(chatRepoProvider).history(agentId, sessionId);
+        if (!ref.mounted || state.activeKey != key) return false;
+        engine.loadHistory(page, older: false);
+      } catch (_) {
+        // Offline mid-resync: the send below still appends visibly, and
+        // the next refresh re-syncs — never a lost message.
+      }
+    }
+    _markDirty(key);
+    _publish();
+    await send(text,
+        images: images, attachments: attachments, chatOnly: chatOnly, thinking: thinking);
+    return true;
+  }
+
+  /// Wire seq of the user turn [target] stands for: the entry's own when
+  /// it came from history, else the newest history pages walked backwards
+  /// until the ordinal match lands (see [findBeforeSeq]).
+  Future<int> _resolveBeforeSeq(
+      String agentId, String sessionId, ChatEngine engine, UserEntry target) async {
+    final own = target.seq;
+    if (own != null) return own;
+    final repo = ref.read(chatRepoProvider);
+    final rows = <HistoryMessage>[];
+    var before = 0;
+    for (var page = 0; page < _rewindMaxPages; page++) {
+      final batch = await repo.history(agentId, sessionId, before: before, limit: 200);
+      rows.insertAll(0, batch.messages);
+      final seq = findBeforeSeq(entries: engine.entries, target: target, rows: rows);
+      if (seq != null) return seq;
+      if (!batch.hasMore || batch.messages.isEmpty) break;
+      before = batch.earliestSeq;
+    }
+    throw const RewindLocateException();
   }
 
   Future<void> _runSend(

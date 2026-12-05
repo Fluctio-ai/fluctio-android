@@ -13,6 +13,8 @@ import 'package:fluctio_android/api/api_client.dart';
 import 'package:fluctio_android/auth/auth_controller.dart';
 import 'package:fluctio_android/chat/chat_controller.dart';
 import 'package:fluctio_android/chat/chat_engine.dart';
+import 'package:fluctio_android/chat/chat_repo.dart';
+import 'package:fluctio_android/chat/rewind.dart';
 import 'package:fluctio_android/core/config_store.dart';
 
 /// In-memory ConfigStore — keeps the test off platform channels so no
@@ -73,6 +75,17 @@ void main() {
   // Mutable history response — refreshLatest tests rewrite it mid-test
   // to simulate the server settling a turn the client never saw.
   late Map<String, dynamic> historyPayload;
+  // Rewind route (contract §5): recorded request bodies, the next answer
+  // ('ok' / 'busy' = 409 turn_in_flight), and what the capability probe's
+  // GET is answered with.
+  final rewindBodies = <Map<String, dynamic>>[];
+  var rewindMode = 'ok';
+  var probeStatus = 404;
+  // Stream frame ids: three per turn, counting up so a second turn in the
+  // same test isn't deduped as a replay of the first.
+  var streamSeq = 11;
+  // DELETE /api/chat/todo (contract §5): query params of each dismiss.
+  final todoDeletes = <Map<String, String?>>[];
 
   Future<void> until(String label, bool Function() cond, {Duration timeout = const Duration(seconds: 5)}) async {
     final deadline = DateTime.now().add(timeout);
@@ -105,6 +118,11 @@ void main() {
     postMode = 'ok';
     failKillsLeft = 0;
     historyPayload = {'history': [], 'earliestSeq': 0, 'hasMore': false, 'latestEventSeq': 10};
+    rewindBodies.clear();
+    rewindMode = 'ok';
+    probeStatus = 404;
+    streamSeq = 11;
+    todoDeletes.clear();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
 
     server.listen((req) async {
@@ -139,10 +157,33 @@ void main() {
         }
         req.response.headers.set('Content-Type', 'text/event-stream');
         await req.response.flush();
-        await _sseFrame(req.response, 11, {'seq': 11, 'type': 'content_delta', 'data': {'delta': 'Hel'}});
-        await _sseFrame(req.response, 12, {'seq': 12, 'type': 'content', 'data': {'content': 'Hello!'}});
-        await _sseFrame(req.response, 13, {'seq': 13, 'type': 'done'});
+        await _sseFrame(req.response, streamSeq, {
+          'seq': streamSeq,
+          'type': 'content_delta',
+          'data': {'delta': 'Hel'}
+        });
+        streamSeq++;
+        await _sseFrame(req.response, streamSeq, {'seq': streamSeq, 'type': 'content', 'data': {'content': 'Hello!'}});
+        streamSeq++;
+        await _sseFrame(req.response, streamSeq, {'seq': streamSeq, 'type': 'done'});
+        streamSeq++;
         await req.response.close();
+      } else if (path.startsWith('/api/chat/sessions/') && path.endsWith('/rewind')) {
+        if (req.method == 'GET') {
+          // Capability probe: the gateway's method-mismatch answer.
+          req.response.statusCode = probeStatus;
+          await req.response.close();
+          return;
+        }
+        rewindBodies.add(Map<String, dynamic>.from(jsonDecode(await utf8.decoder.bind(req).join()) as Map));
+        if (rewindMode == 'busy') {
+          _json(req, {'ok': false, 'error': 'turn in flight', 'code': 'turn_in_flight'}, status: 409);
+          return;
+        }
+        _json(req, {'ok': true, 'removed': 2});
+      } else if (path == '/api/chat/todo' && req.method == 'DELETE') {
+        todoDeletes.add(req.uri.queryParameters);
+        _json(req, {'ok': true, 'archived': true});
       } else if (path == '/api/chat/subscribe' && req.method == 'GET') {
         req.response.headers.set('Content-Type', 'text/event-stream');
         req.response.write(': ok\n\n');
@@ -371,6 +412,128 @@ void main() {
     );
     expect(s.phase, TurnPhase.idle);
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  // ---- resend from an earlier turn (contract §5 rewind) ----
+
+  Future<void> settleTurn(String key, String q) async {
+    await container.read(chatStoreProvider.notifier).send(q);
+    await until('$q idle',
+        () => container.read(chatStoreProvider).chats[key]!.phase == TurnPhase.idle);
+  }
+
+  List<String> transcript(String key) => [
+        for (final e in container.read(chatStoreProvider).chats[key]!.entries)
+          switch (e) {
+            UserEntry u => 'u:${u.text}',
+            AssistantEntry a => 'a:${a.text}',
+            _ => '?',
+          },
+      ];
+
+  Map<String, dynamic> row(String role, String content, int seq) =>
+      {'role': role, 'content': content, 'timestamp': seq, 'seq': seq};
+
+  /// Two turns typed and answered on this device — live, seq-less
+  /// entries — with the rows the gateway would have archived for them.
+  Future<({String key, List<UserEntry> users})> twoTurns() async {
+    final key = await boot();
+    await settleTurn(key, 'q1');
+    await settleTurn(key, 'q2');
+    historyPayload = {
+      'history': [
+        row('user', 'q1', 0),
+        row('assistant', 'Hello!', 1),
+        row('user', 'q2', 2),
+        row('assistant', 'Hello!', 3),
+      ],
+      'earliestSeq': 0,
+      'hasMore': false,
+      'latestEventSeq': 16,
+    };
+    return (
+      key: key,
+      users: container.read(chatStoreProvider).chats[key]!.entries.whereType<UserEntry>().toList(),
+    );
+  }
+
+  test('resend from an earlier turn cuts the transcript and re-sends in place', () async {
+    final t = await twoTurns();
+    expect(transcript(t.key), ['u:q1', 'a:Hello!', 'u:q2', 'a:Hello!']);
+    final notifier = container.read(chatStoreProvider.notifier);
+
+    expect(await notifier.resendFrom(t.users.last, 'q2, reworded'), isTrue);
+    await until('fresh reply',
+        () => transcript(t.key).length == 4 && container.read(chatStoreProvider).chats[t.key]!.phase == TurnPhase.idle);
+
+    // The live (seq-less) entry was placed on its archived row.
+    expect(rewindBodies.single, {'agentId': 'agt_test', 'beforeSeq': 2});
+    // Everything from the target on is gone; the edited text is the new
+    // tail — no duplicate question, no forked session.
+    expect(transcript(t.key), ['u:q1', 'a:Hello!', 'u:q2, reworded', 'a:Hello!']);
+    expect(postedBodies.last['message'], 'q2, reworded');
+    expect(postedBodies.last['sessionId'], t.key.split('|')[1]);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('resending the first turn empties the transcript before the fresh send', () async {
+    final t = await twoTurns();
+    final notifier = container.read(chatStoreProvider.notifier);
+
+    expect(await notifier.resendFrom(t.users.first, 'q1 again'), isTrue);
+    await until('fresh reply',
+        () => transcript(t.key).length == 2 && container.read(chatStoreProvider).chats[t.key]!.phase == TurnPhase.idle);
+
+    expect(rewindBodies.single['beforeSeq'], 0);
+    expect(transcript(t.key), ['u:q1 again', 'a:Hello!']);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('a refused rewind (409) cuts nothing and sends nothing', () async {
+    rewindMode = 'busy';
+    final t = await twoTurns();
+    final notifier = container.read(chatStoreProvider.notifier);
+    final before = transcript(t.key);
+
+    await expectLater(
+        notifier.resendFrom(t.users.last, 'x'),
+        throwsA(isA<RewindRejectedException>()
+            .having((e) => e.code, 'code', 'turn_in_flight')));
+
+    expect(rewindBodies, hasLength(1));
+    expect(transcript(t.key), before);
+    expect(postedBodies, hasLength(2), reason: 'nothing leaves after a refused rewind');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('a target the history cannot place fails before any rewind request', () async {
+    final t = await twoTurns();
+    historyPayload = {
+      'history': [row('user', 'something else', 0)],
+      'earliestSeq': 0,
+      'hasMore': false,
+    };
+    final notifier = container.read(chatStoreProvider.notifier);
+    final before = transcript(t.key);
+
+    await expectLater(notifier.resendFrom(t.users.last, 'x'), throwsA(isA<RewindLocateException>()));
+
+    expect(rewindBodies, isEmpty);
+    expect(transcript(t.key), before);
+    expect(postedBodies, hasLength(2));
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('supportsRewind reads 405 as support and anything else as none', () async {
+    final repo = ChatRepo(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}')));
+    probeStatus = 404;
+    expect(await repo.supportsRewind(), isFalse);
+    probeStatus = 405;
+    expect(await repo.supportsRewind(), isTrue);
+    probeStatus = 200;
+    expect(await repo.supportsRewind(), isFalse);
+  });
+
+  test('clearTodo archives through DELETE /api/chat/todo', () async {
+    final repo = ChatRepo(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}')));
+    await repo.clearTodo('agt_test', 's-1');
+    expect(todoDeletes.single, {'agentId': 'agt_test', 'sessionId': 's-1'});
+  });
 }
 
 void _json(HttpRequest req, Map<String, dynamic> body, {int status = 200}) {

@@ -304,16 +304,55 @@ void main() {
       e.markReconnecting();
       // Server's own reconnecting tier (upstream retries) only refreshes
       // the hint; the banner is a client-disconnect marker.
-      e.applyFrame(null, {'seq': -1, 'type': 'reconnecting', 'data': {'attempt': 3}});
+      e.applyFrame(null, {
+        'seq': -1,
+        'type': 'reconnecting',
+        'data': {'attempt': 3, 'reason': 'rate_limit'}
+      });
       expect(e.snapshot().statusHint, '3');
+      expect(e.snapshot().statusReason, 'rate_limit');
       // Subscribe re-anchor delivers progress: the banner clears (web
       // parity, chat-screen.tsx:1098) instead of sticking until done.
       e.applyFrame(null, {'seq': -1, 'type': 'content_delta', 'data': {'delta': ' more'}});
       final state = e.snapshot();
       expect(state.phase, TurnPhase.streaming);
       expect(state.statusHint, isEmpty);
+      expect(state.statusReason, isEmpty);
       e.applyFrame(7, {'seq': 7, 'type': 'done'});
       expect(e.snapshot().phase, TurnPhase.idle);
+    });
+
+    test('an upstream rate-limit retry clears on the first progress frame', () {
+      // The server retries its provider call mid-stream (contract §4
+      // `reconnecting`); the turn itself never lost the client link, so
+      // the phase stays streaming and the pill is the only indicator.
+      final e = _primed();
+      e.beginSend('q', const []);
+      e.applyFrame(null, {'seq': -1, 'type': 'content_delta', 'data': {'delta': 'partial'}});
+      e.applyFrame(null, {
+        'seq': -1,
+        'type': 'reconnecting',
+        'data': {'attempt': 2, 'reason': 'rate_limit'}
+      });
+      var state = e.snapshot();
+      expect(state.phase, TurnPhase.streaming);
+      expect(state.statusHint, '2');
+      expect(state.statusReason, 'rate_limit');
+      e.applyFrame(null, {'seq': -1, 'type': 'content_delta', 'data': {'delta': ' resumed'}});
+      state = e.snapshot();
+      expect(state.statusHint, isEmpty);
+      expect(state.statusReason, isEmpty);
+      expect(state.phase, TurnPhase.streaming);
+      e.applyFrame(7, {'seq': 7, 'type': 'done'});
+      expect(e.snapshot().phase, TurnPhase.idle);
+    });
+
+    test('a connection-class retry carries no rate-limit reason', () {
+      final e = _primed();
+      e.beginSend('q', const []);
+      e.applyFrame(null, {'seq': -1, 'type': 'reconnecting', 'data': {'attempt': 2}});
+      expect(e.snapshot().statusHint, '2');
+      expect(e.snapshot().statusReason, isEmpty);
     });
 
     test('explicit stop settles locally', () {

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/markdown.dart';
+import '../../files/file_preview.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../l10n/app_localizations.dart';
@@ -237,6 +239,47 @@ class _TodoFullTitleState extends ConsumerState<TodoFullTitle> {
 
   @override
   Widget build(BuildContext context) => Text(_full ?? widget.todo.title, style: widget.style);
+}
+
+/// A todo's body on a reading surface (list rows, the session todo
+/// sheet). A plain text stays a bare [Text] with [style] exactly as
+/// before — most todos are one plain line. A body that uses markdown
+/// (agent-written todos carry emphasis, lists, links) renders through
+/// the shared transcript pipeline instead of showing its markers raw;
+/// the pipeline takes its size, line height and color from [style], so
+/// mixed lists keep one baseline. A struck [style] (done) fades the
+/// rendered body with it.
+class TodoBody extends ConsumerWidget {
+  const TodoBody({super.key, required this.text, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!hasMarkdownSyntax(text)) return Text(text, style: style);
+    final s = style;
+    final body = transcriptMarkdown(
+      context,
+      text,
+      onTapLink: (href) => openChatLink(context, ref, href),
+      styleOverlay: s == null
+          ? null
+          : (base) => base.copyWith(
+                fontSize: s.fontSize,
+                height: s.height,
+                color: s.color,
+                decoration: s.decoration,
+                decorationColor: s.decorationColor,
+              ),
+    );
+    // Body text takes the strike from the overlay; headings, links and
+    // code keep their own styles, so the whole row fades as well to
+    // read as finished.
+    return s?.decoration == TextDecoration.lineThrough
+        ? Opacity(opacity: 0.6, child: body)
+        : body;
+  }
 }
 
 /// Prev / period-title / next / today — the shared calendar + gantt

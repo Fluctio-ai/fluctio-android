@@ -251,6 +251,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatTodoEmpty => '本会话暂无待办';
 
   @override
+  String get chatTodoClear => '归档并清除待办';
+
+  @override
+  String chatRateLimited(Object attempt) {
+    return '模型被限流，正在自动重试（第 $attempt 次）';
+  }
+
+  @override
+  String chatRetrying(Object attempt) {
+    return '网络波动，正在重试（第 $attempt 次）';
+  }
+
+  @override
   String get chatStop => '停止';
 
   @override
@@ -543,10 +556,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatAttach => '添加附件';
 
   @override
+  String get chatAttachFiles => '所有文件';
+
+  @override
+  String get chatAttachImages => '选择图片';
+
+  @override
+  String get chatAttachCamera => '拍照';
+
+  @override
+  String get chatCameraError => '无法打开相机';
+
+  @override
   String get chatCopy => '复制';
 
   @override
   String get chatFork => '从此处分叉对话';
+
+  @override
+  String get chatResendHint => '发送后回到这条消息重新开始 · 此后的对话将被替换';
+
+  @override
+  String get chatResendCancel => '取消重发';
+
+  @override
+  String get chatResendLocateFailed => '定位不到这条消息：下拉刷新后重试';
+
+  @override
+  String get chatRewindBusy => '回合仍在进行，停止后再重发';
+
+  @override
+  String get chatRewindForked => '此后的内容已被分叉引用，无法重发';
 
   @override
   String get kbClear => '清除';
