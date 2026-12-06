@@ -80,8 +80,15 @@ void main() {
       expect(stripMarkdownInline('~~作废~~'), '作废');
     });
 
-    test('an unpaired marker stays visible', () {
-      expect(stripMarkdownInline('**没闭合'), '**没闭合');
+    test('marker runs drop even when unpaired (deriveTitle-clipped titles)', () {
+      // Titles are backend-clipped at ~50 bytes, so a `**…**` pair is
+      // routinely cut in half — the orphan must not stay visible.
+      expect(stripMarkdownInline('**没闭合'), '没闭合');
+      expect(stripMarkdownInline('**为下周的外拍准备设备清单，包括镜头和三脚…'),
+          '为下周的外拍准备设备清单，包括镜头和三脚…');
+      expect(stripMarkdownInline('整理发票并提交报销**'), '整理发票并提交报销');
+      expect(stripMarkdownInline('**A** 和 **B'), 'A 和 B');
+      expect(stripMarkdownInline('***加粗斜体***'), '加粗斜体');
     });
   });
 

@@ -86,21 +86,23 @@ bool hasMarkdownSyntax(String text) => _mdSyntaxRe.hasMatch(text);
 /// Compact one/two-line rows (the fresh-chat dashboard todo pane) can't
 /// host the markdown pipeline — a list or heading block would break the
 /// row's ellipsis layout — so the markers [hasMarkdownSyntax] detects
-/// are stripped to plain text instead. Plain text passes through
-/// untouched; only paired markers unwrap, a stray `**` stays visible.
+/// are stripped to plain text instead. Marker runs drop entirely, paired
+/// or not: titles are backend-clipped at ~50 bytes (deriveTitle), so a
+/// `**…**` pair is routinely cut in half and pairing-aware unwrapping
+/// would leave the orphan visible. Plain text passes through untouched —
+/// single `*` / `_` never answer [hasMarkdownSyntax] true.
 String stripMarkdownInline(String text) {
   var s = text;
   // Links and images keep their label.
   s = s.replaceAllMapped(RegExp(r'!?\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
-  s = s.replaceAllMapped(RegExp(r'\*\*(.+?)\*\*'), (m) => m[1]!);
-  s = s.replaceAllMapped(RegExp(r'__(.+?)__'), (m) => m[1]!);
-  s = s.replaceAllMapped(RegExp(r'~~(.+?)~~'), (m) => m[1]!);
-  s = s.replaceAll('`', '');
-  // Leading block marker (a title is one line, so first-match only);
-  // a todo checkbox rides the list marker.
-  s = s.replaceFirst(
-      RegExp(r'^\s{0,3}(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d{1,9}[.)]\s+|>\s?)'),
-      '');
+  if (hasMarkdownSyntax(s)) {
+    s = s.replaceAll(RegExp(r'[*_~`]+'), '');
+    // Leading block marker (a title is one line, so first-match only);
+    // a todo checkbox rides the list marker.
+    s = s.replaceFirst(
+        RegExp(r'^\s{0,3}(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d{1,9}[.)]\s+|>\s?)'),
+        '');
+  }
   return s.trim();
 }
 
