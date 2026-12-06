@@ -2168,6 +2168,24 @@ abstract class AppLocalizations {
   /// **'对话'**
   String get drawerChats;
 
+  /// No description provided for @drawerGroupBackgroundTasks.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台任务'**
+  String get drawerGroupBackgroundTasks;
+
+  /// No description provided for @noBackgroundTasks.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无后台任务会话'**
+  String get noBackgroundTasks;
+
+  /// No description provided for @noBackgroundTasksDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'定时任务后台运行产生的会话将显示在这里。'**
+  String get noBackgroundTasksDesc;
+
   /// No description provided for @seeAllChats.
   ///
   /// In zh, this message translates to:

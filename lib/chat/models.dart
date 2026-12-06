@@ -66,6 +66,12 @@ class ChatSessionInfo {
 
   bool get isReadOnlyChannel => channel.isNotEmpty && channel != 'web';
 
+  /// Background cron session (the internal "heartbeat" channel) —
+  /// grouped into its own "Background tasks" section instead of mixing
+  /// into the user-facing chat lists (web isHeartbeatSession,
+  /// nav-projects.tsx).
+  bool get isHeartbeat => channel == 'heartbeat';
+
   factory ChatSessionInfo.fromJson(Map<String, dynamic> json) => ChatSessionInfo(
         id: json['id'] as String? ?? '',
         title: json['title'] as String? ?? '',

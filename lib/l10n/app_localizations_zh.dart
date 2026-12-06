@@ -1094,6 +1094,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get drawerChats => '对话';
 
   @override
+  String get drawerGroupBackgroundTasks => '后台任务';
+
+  @override
+  String get noBackgroundTasks => '暂无后台任务会话';
+
+  @override
+  String get noBackgroundTasksDesc => '定时任务后台运行产生的会话将显示在这里。';
+
+  @override
   String get seeAllChats => '查看更多对话';
 
   @override

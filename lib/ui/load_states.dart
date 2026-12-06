@@ -135,12 +135,17 @@ class SkeletonProseLines extends StatelessWidget {
 }
 
 /// Composed empty state: 40px line glyph + one line of copy + optional
-/// entry action. Not a bare "No data" text row.
+/// detail line and entry action. Not a bare "No data" text row.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.message, this.action});
+  const EmptyState(
+      {super.key, required this.icon, required this.message, this.detail, this.action});
 
   final IconData icon;
   final String message;
+
+  /// Quieter one-liner under [message] (why the list is empty / what
+  /// would show up here) — one typographic step down.
+  final String? detail;
   final Widget? action;
 
   @override
@@ -159,6 +164,14 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.outline),
             ),
+            if (detail != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                detail!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+              ),
+            ],
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],
         ),

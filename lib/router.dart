@@ -95,8 +95,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       // Full conversation list — the drawer's "see all chats" target
-      // (web /agents/<id>/chats).
-      GoRoute(path: '/chats', builder: (_, _) => const SessionListPage()),
+      // (web /agents/<id>/chats). ?tab=background lands on the
+      // background-tasks tab (the drawer's background "see all" row).
+      GoRoute(
+        path: '/chats',
+        builder: (_, state) => SessionListPage(
+          initialBackground: state.uri.queryParameters['tab'] == 'background',
+        ),
+      ),
       // /kb is a GROUPING route only (no page): going to /kb/articles,
       // /kb/diary, … must leave the nested KB view alone on the inner
       // navigator's stack — the old /kb page double-stacked Articles

@@ -1152,6 +1152,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drawerChats => 'Chats';
 
   @override
+  String get drawerGroupBackgroundTasks => 'Background tasks';
+
+  @override
+  String get noBackgroundTasks => 'No background task chats';
+
+  @override
+  String get noBackgroundTasksDesc =>
+      'Chats created by scheduled background runs will appear here.';
+
+  @override
   String get seeAllChats => 'See all chats';
 
   @override

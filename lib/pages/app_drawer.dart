@@ -62,9 +62,18 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     final sessions = ref.watch(sessionsProvider);
     final projects = agent == null ? null : ref.watch(projectsProvider(agent.id));
 
-    final loose = sessions.value?.where((s) => s.projectId.isEmpty).toList() ?? const <ChatSessionInfo>[];
+    // Background cron chats (the internal "heartbeat" channel) live in
+    // their own group below Chats instead of mixing in — display-only
+    // grouping, hidden entirely while the agent has none (web
+    // NavHeartbeat, nav-projects.tsx). Project chats still nest under
+    // their project regardless of channel.
+    final all = sessions.value ?? const <ChatSessionInfo>[];
+    final loose =
+        all.where((s) => s.projectId.isEmpty && !s.isHeartbeat).toList();
+    final background =
+        all.where((s) => s.projectId.isEmpty && s.isHeartbeat).toList();
     final byProject = <String, List<ChatSessionInfo>>{};
-    for (final s in sessions.value ?? const <ChatSessionInfo>[]) {
+    for (final s in all) {
       if (s.projectId.isEmpty) continue;
       byProject.putIfAbsent(s.projectId, () => []).add(s);
     }
@@ -157,6 +166,29 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                       context.go('/chats');
                     },
                   ),
+                  // Background tasks group (web NavHeartbeat): same 10-row
+                  // fold as Chats, the trailing "see all" row deep-links
+                  // into the full list's background tab.
+                  if (background.isNotEmpty) ...[
+                    SectionHeader(l.drawerGroupBackgroundTasks,
+                        padding: _sectionLabelPadding),
+                    for (final s in background.take(10)) _sessionRow(s),
+                    if (background.length > 10)
+                      ListTile(
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, 0),
+                        minLeadingWidth: 16,
+                        horizontalTitleGap: AppSpace.xs,
+                        leading: Icon(LucideIcons.ellipsis,
+                            size: 16, color: theme.colorScheme.outline),
+                        title: Text(l.seeAllChats),
+                        onTap: () {
+                          _closeBeforeNav();
+                          context.go('/chats?tab=background');
+                        },
+                      ),
+                  ],
                 ],
               ),
             ),
