@@ -189,9 +189,11 @@ Widget _dayCreateButton(AppLocalizations l, ValueChanged<DateTime> onCreateAt, D
 /// Title text that recovers the full content when the server truncated
 /// the row title (~50 bytes + '…', deriveTitle): fetches the source's
 /// entries once and shows the first non-empty line (web todoFirstLine)
-/// — the same recovery the list view's _TodoTile does. Used by the
-/// gantt rows and [TodoLine]; the calendar's tiny chips keep the
-/// truncated title.
+/// — the same recovery the list view's _TodoTile does. The line renders
+/// through [TodoBody] (markdown-aware with the plain-Text fallback), so
+/// gantt rows and day sheets style markers instead of showing them raw.
+/// Used by the gantt rows and [TodoLine]; the calendar's tiny chips keep
+/// the truncated title.
 class TodoFullTitle extends ConsumerStatefulWidget {
   const TodoFullTitle({super.key, required this.todo, this.style});
 
@@ -238,7 +240,10 @@ class _TodoFullTitleState extends ConsumerState<TodoFullTitle> {
   }
 
   @override
-  Widget build(BuildContext context) => Text(_full ?? widget.todo.title, style: widget.style);
+  Widget build(BuildContext context) => TodoBody(
+        text: _full ?? widget.todo.title,
+        style: widget.style,
+      );
 }
 
 /// A todo's body on a reading surface (list rows, the session todo
@@ -433,7 +438,12 @@ class TodoLine extends StatelessWidget {
             Expanded(
               child: TodoFullTitle(
                 todo: todo,
+                // Pin the ambient body step onto the style: TodoBody's
+                // markdown path renders at the transcript step unless
+                // the style carries a size, and a rendered row must not
+                // shrink beside its plain siblings.
                 style: TextStyle(
+                  fontSize: theme.textTheme.bodyMedium?.fontSize,
                   decoration: struck ? TextDecoration.lineThrough : null,
                   color: cancelled ? theme.colorScheme.outline : null,
                 ),
@@ -452,13 +462,18 @@ class TodoLine extends StatelessWidget {
   }
 }
 
-/// Collapsed no-date list shared by the calendar and gantt (web
-/// UndatedStrip).
+/// Collapsed strip shared by the calendar and gantt (web UndatedStrip)
+/// and — with a [label] override — the list view's done/cancelled
+/// archives at the bottom.
 class UndatedStrip extends StatefulWidget {
-  const UndatedStrip({super.key, required this.items, required this.onOpen});
+  const UndatedStrip(
+      {super.key, required this.items, required this.onOpen, this.label});
 
   final List<KbSource> items;
   final void Function(KbSource) onOpen;
+
+  /// Header caption override; defaults to the 无日期 label.
+  final String? label;
 
   @override
   State<UndatedStrip> createState() => _UndatedStripState();
@@ -484,7 +499,7 @@ class _UndatedStripState extends State<UndatedStrip> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
                 children: [
-                  Text('${l.kbNoDate} (${widget.items.length})',
+                  Text('${widget.label ?? l.kbNoDate} (${widget.items.length})',
                       style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline)),
                   const Spacer(),
                   Icon(_open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
@@ -806,7 +821,10 @@ class TodoCalendarView extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              seg.todo.title,
+              // The fixed 18px chip can't host the markdown pipeline —
+              // markers strip to plain text (the dashboard todo pane's
+              // rule) instead of showing raw `**`.
+              stripMarkdownInline(seg.todo.title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               // Data annotation in a fixed 18px chip — exempt from the

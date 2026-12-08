@@ -26,9 +26,10 @@ import '../../util/app_toast.dart';
 import 'kb_editor_page.dart';
 import 'todo_views.dart';
 
-/// KB todos: list (grouped 今天/明天/日期/无日期), calendar and gantt
-/// (todo_views.dart, web TodosView parity), checkbox to complete, tap
-/// to reschedule/edit.
+/// KB todos: list (working set grouped 今天/明天/日期/无日期, done/
+/// cancelled collapsed into archive strips at the bottom), calendar and
+/// gantt (todo_views.dart, web TodosView parity), checkbox to complete,
+/// tap to reschedule/edit.
 enum _TodoView { list, calendar, gantt }
 
 class KbTodosPage extends ConsumerStatefulWidget {
@@ -157,7 +158,17 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
 
   Widget _listView(BuildContext context, ThemeData theme, AppLocalizations l,
       String agentId, List<KbSource> list) {
-    final groups = _groupByDay(context, list);
+    // Two-tier layout mirroring the server's ListTodos order and the web
+    // list: pending/in_progress group by day on top; done/cancelled leave
+    // their day slots and collapse into archive strips at the bottom
+    // (web listGroups), keeping the server's own order (updated_at DESC —
+    // recently finished first). Archive rows open the editor, where the
+    // status flips back — the web TodoRow has no checkbox either.
+    final active =
+        list.where((t) => t.status != 'done' && t.status != 'cancelled').toList();
+    final done = list.where((t) => t.status == 'done').toList();
+    final cancelled = list.where((t) => t.status == 'cancelled').toList();
+    final groups = _groupByDay(context, active);
     return ListView(
       // Bottom FAB clearance (56 + 16 + 16) so the last row scrolls
       // out from under the button.
@@ -176,15 +187,26 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
           ),
           for (final t in g.value) _TodoTile(todo: t, agentId: agentId),
         ],
+        if (done.isNotEmpty)
+          UndatedStrip(
+              items: done,
+              label: l.todoStatusDone,
+              onOpen: (t) => _edit(context, ref, agentId, t)),
+        if (cancelled.isNotEmpty)
+          UndatedStrip(
+              items: cancelled,
+              label: l.todoStatusCancelled,
+              onOpen: (t) => _edit(context, ref, agentId, t)),
       ],
     );
   }
 }
 
-/// Groups todos under day labels; key order: 今天, 明天, upcoming dates,
-/// overdue dates, then 无日期. Rows inside a day follow the shared
-/// schedule order (compareTodosByStart: start, then end-only, undated last
-/// of all in the 无日期 group).
+/// Groups the working-set todos under day labels; key order: 今天, 明天,
+/// upcoming dates, overdue dates, then 无日期. Rows inside a day follow
+/// the shared schedule order (compareTodosByStart: start, then end-only,
+/// undated last of all in the 无日期 group). Terminal todos (done/
+/// cancelled) never reach here — _listView archives them at the bottom.
 Map<String, List<KbSource>> _groupByDay(BuildContext context, List<KbSource> list) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 
 import 'package:fluctio_android/chat/markdown.dart';
+import 'package:fluctio_android/kb/kb_models.dart';
 import 'package:fluctio_android/l10n/app_localizations.dart';
 import 'package:fluctio_android/pages/kb/todo_views.dart';
 import 'package:fluctio_android/theme/app_theme.dart';
@@ -140,5 +141,23 @@ void main() {
         tester.widget<GptMarkdown>(find.byType(GptMarkdown)).style!;
     expect(config.fontSize, 15);
     expect(config.height, 1.5);
+  });
+
+  testWidgets('TodoFullTitle (gantt/day-sheet rows) renders markdown too', (tester) async {
+    const todo = KbSource(id: 't1', type: 'todo', title: '**重点** 任务');
+    await tester.pumpWidget(host(const TodoFullTitle(todo: todo)));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GptMarkdown), findsOneWidget);
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+  });
+
+  testWidgets('UndatedStrip honours the label override (list archives)', (tester) async {
+    const todos = [KbSource(id: 't1', type: 'todo', status: 'done', title: '已办的事')];
+    await tester.pumpWidget(host(UndatedStrip(items: todos, label: '已完成', onOpen: (_) {})));
+    await tester.pumpAndSettle();
+    expect(find.text('已完成 (1)'), findsOneWidget);
+    // Collapsed by default — the rows stay hidden until expanded.
+    expect(find.text('已办的事'), findsNothing);
   });
 }
