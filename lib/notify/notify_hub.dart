@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import '../router.dart';
+import '../ui/shell_drawer.dart';
 
 /// System-locale zh check — the ONE definition, shared by the hub and the
 /// headless background worker (which cannot reach the hub's Ref).
@@ -82,6 +83,11 @@ class LocalNotifyHub {
 
   void _go(String route) {
     try {
+      // Land on the destination, not behind an open drawer (backgrounded
+      // with the drawer up, the tap would otherwise just re-reveal the
+      // drawer over the new page). Wide layouts have no drawer layer —
+      // the close is a harmless no-op there.
+      _ref.read(shellDrawerProvider.notifier).close();
       _ref.read(routerProvider).go(route);
     } catch (_) {
       // Router not mounted yet (cold start race) — land on chat.

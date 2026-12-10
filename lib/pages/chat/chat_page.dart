@@ -121,6 +121,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   @override
+  void didUpdateWidget(ChatPage old) {
+    super.didUpdateWidget(old);
+    // Same-route param change (/c/a → /c/b, e.g. a notification tap while
+    // a conversation is open): go_router keys the page by the route
+    // pattern, so this State is REUSED — re-arm the routed-session latch
+    // or the tapped conversation never opens and the transcript stays on
+    // the old session.
+    if (old.openSid != widget.openSid) _routeSessionOpened = false;
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // RouteAware registration needs the route, which only exists here.

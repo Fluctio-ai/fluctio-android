@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/auth_controller.dart';
 import '../router.dart';
+import '../ui/shell_drawer.dart';
 import 'notifications_service.dart';
 import 'server_notifications.dart' show appRouteForDeepLink;
 
@@ -135,6 +136,9 @@ class NotifyServiceController {
 
   void _go(String route) {
     try {
+      // Land on the destination, not behind an open drawer (see
+      // notify_hub.dart _go — same tap policy, native push half).
+      _ref.read(shellDrawerProvider.notifier).close();
       _ref.read(routerProvider).go(appRouteForDeepLink(route));
     } catch (_) {
       // Router not mounted yet (cold-start race) — land on chat.
