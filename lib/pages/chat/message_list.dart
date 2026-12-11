@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,14 +97,19 @@ class _MessageListState extends ConsumerState<MessageList> {
   BuildContext? _anchor;
   int? _builtMinI, _builtMaxI; // reverse-index range the itemBuilder covered
 
-  // ---- title-tap back-to-top ----
+  // ---- title double-tap back-to-top ----
   int _scrollToTopSeen = 0;
   bool _rollingToTop = false;
   // Newest double-tap wins: a fresh tap bumps the generation and stale
-  // rolls exit at their next checkpoint, so a second double-tap while an
-  // earlier roll is still settling re-evaluates position instead of
-  // being swallowed by the _rollingToTop re-entry guard.
+  // rolls exit at their next checkpoints.
   int _rollGen = 0;
+  /// Offset where the last completed roll-to-top LANDED. This anchor is
+  /// the sequence-driven flip gate for the NEXT double-tap — deliberately
+  /// NOT proximity to maxScrollExtent: that extent is an estimate that
+  /// drifts after settling, which read the parked-at-top state as "not at
+  /// the oldest" and turned the second tap into a silent no-op. A drag
+  /// away from the anchor clears the gate by distance, re-arming roll.
+  double? _rollAnchor;
 
   @override
   void initState() {
@@ -133,30 +139,41 @@ class _MessageListState extends ConsumerState<MessageList> {
     }
   }
 
-  /// Title-tap "back to top" (WeChat parity), two-stage per double-tap:
-  /// 1. View not (nearly) at the oldest loaded entry → roll there, no
-  ///    fetches, one action per tap.
-  /// 2. Already at the oldest end → flip ONE older page and roll across
-  ///    it to the new oldest end.
-  /// Stage selection tolerates 24px: maxScrollExtent is an estimate that
-  /// drifts a few px after the first roll settles, and a hard `-2` read
-  /// the settled top as "not at the oldest" — the re-roll then returned
-  /// instantly and the tap did nothing. Scroll-up pagination stays
-  /// suppressed while _rollingToTop, so a roll can never chain-load
-  /// beyond the one flipped page; a user grab hands over immediately.
+  /// Title double-tap "back to top", sequence-driven, two distinct
+  /// triggers that only share the loadMore call:
+  /// - Trigger A (drag): scrolling near the oldest end paginates — the
+  ///   NotificationListener below, unchanged.
+  /// - Trigger B (double-tap): a state machine, NOT a position probe.
+  ///   Tap 1 rolls to the oldest loaded entry and records WHERE it
+  ///   landed (_rollAnchor). While still parked on that anchor, the next
+  ///   tap flips ONE older page and rolls across it, re-anchoring. Any
+  ///   drag away from the anchor re-arms roll for the following tap.
+  /// Diagnostic tracing is debug-build-only (kDebugMode).
   Future<void> _rollToTop() async {
     final gen = ++_rollGen;
     if (!mounted || !_scroll.hasClients) return;
     _rollingToTop = true;
     try {
-      final atOldest =
-          _scroll.offset >= _scroll.position.maxScrollExtent - 24;
-      if (!atOldest) {
+      final anchor = _rollAnchor;
+      final flipping =
+          anchor != null && (_scroll.offset - anchor).abs() < 24;
+      if (kDebugMode) {
+        debugPrint('scrolltop: gen=$gen offset=${_scroll.offset} '
+            'max=${_scroll.position.maxScrollExtent} '
+            'anchor=$anchor flipping=$flipping');
+      }
+      if (!flipping) {
         var prev = _scroll.offset;
         for (var hop = 0; hop < 30; hop++) {
           if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
           final target = _scroll.position.maxScrollExtent;
-          if (_scroll.offset >= target - 2) return;
+          if (_scroll.offset >= target - 2) {
+            _rollAnchor = _scroll.offset;
+            if (kDebugMode) {
+              debugPrint('scrolltop: settled at ${_scroll.offset}');
+            }
+            return;
+          }
           await _scroll.animateTo(target,
               duration: const Duration(milliseconds: 320),
               curve: Curves.easeOutCubic);
@@ -164,25 +181,36 @@ class _MessageListState extends ConsumerState<MessageList> {
           if (_scroll.offset < prev - 1) return; // user took over mid-roll
           prev = _scroll.offset;
         }
-        return; // the next double-tap flips a page
+        return; // hops exhausted mid-way — next tap re-rolls (no anchor)
       }
       final entriesBefore =
           ref.read(chatStoreProvider).active?.entries.length ?? 0;
-      // Engine-guarded; resolves after fetch + insert + publish.
+      // Trigger B's page flip: an explicit loadMore, independent of the
+      // scroll-position gate (which stays suppressed while we roll).
       await ref.read(chatStoreProvider.notifier).loadMore();
       if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
-      if ((ref.read(chatStoreProvider).active?.entries.length ?? 0) ==
-          entriesBefore) {
-        return; // archive exhausted / fetch failed — stay put
+      final entriesAfter =
+          ref.read(chatStoreProvider).active?.entries.length ?? 0;
+      if (kDebugMode) {
+        debugPrint('scrolltop: flipped $entriesBefore -> $entriesAfter');
       }
-      // One frame for the freshly inserted page to build before rolling.
+      if (entriesAfter == entriesBefore) return; // exhausted / failed
+      // One frame for the inserted page's layout estimate, then roll
+      // hop-by-hop — each hop re-reads the extent so newly built rows
+      // keep extending the target until it settles.
       await WidgetsBinding.instance.endOfFrame;
       if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
       var prev = _scroll.offset;
       for (var hop = 0; hop < 30; hop++) {
         if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
         final target = _scroll.position.maxScrollExtent;
-        if (_scroll.offset >= target - 2) return;
+        if (_scroll.offset >= target - 2) {
+          _rollAnchor = _scroll.offset;
+          if (kDebugMode) {
+            debugPrint('scrolltop: post-flip settled at ${_scroll.offset}');
+          }
+          return;
+        }
         await _scroll.animateTo(target,
             duration: const Duration(milliseconds: 320),
             curve: Curves.easeOutCubic);
@@ -190,6 +218,7 @@ class _MessageListState extends ConsumerState<MessageList> {
         if (_scroll.offset < prev - 1) return; // user took over mid-roll
         prev = _scroll.offset;
       }
+      _rollAnchor = _scroll.offset;
     } finally {
       if (gen == _rollGen) _rollingToTop = false;
     }
