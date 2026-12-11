@@ -64,6 +64,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final List<String> _pendingImages = [];
   final List<PendingAttachment> _pendingFiles = [];
 
+  /// Title-tap "back to top" signal (WeChat parity): bumped on every
+  /// header-title tap; MessageList listens and rolls the transcript to
+  /// the oldest end of the currently loaded list.
+  final _scrollToTopSignal = ValueNotifier<int>(0);
+
   /// Shared cap for the vision images + workspace files strips.
   static const _maxAttachments = 8;
 
@@ -195,6 +200,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _input.dispose();
     _inputFocus.dispose();
     _panelWidth.dispose();
+    _scrollToTopSignal.dispose();
     super.dispose();
   }
 
@@ -759,21 +765,27 @@ class _ChatPageState extends ConsumerState<ChatPage>
           primary: !inline,
           automaticallyImplyLeading: !inline,
           leading: inline ? null : const ShellDrawerButton(),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Transcript-size + weight (user call 2026-11-19: 和内容
-              // 一样的大小，只是加重 — body 15 still read a step larger
-              // than the 13.5 transcript next to it).
-              Text(titleText,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                      fontSize: AppType.transcript, fontWeight: FontWeight.w600)),
-              Text(subText,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTheme.chatMetaStyle(theme.colorScheme)),
-            ],
+          title: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // WeChat parity: tapping the title rolls the transcript to
+            // the oldest end of the currently loaded list (no fetches).
+            onTap: () => _scrollToTopSignal.value++,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Transcript-size + weight (user call 2026-11-19: 和内容
+                // 一样的大小，只是加重 — body 15 still read a step larger
+                // than the 13.5 transcript next to it).
+                Text(titleText,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: AppType.transcript, fontWeight: FontWeight.w600)),
+                Text(subText,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppTheme.chatMetaStyle(theme.colorScheme)),
+              ],
+            ),
           ),
           actions: activeSessionId == null || activeSessionId.isEmpty
               ? null
@@ -827,6 +839,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               key: ValueKey(ref.watch(chatStoreProvider).activeKey),
                               state: active,
                               jumpSeq: widget.jumpSeq,
+                              scrollToTop: _scrollToTopSignal,
                               onResend:
                                   rewindSupported && !readOnly ? _armResend : null),
                     ),

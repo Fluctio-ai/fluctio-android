@@ -34,7 +34,12 @@ import 'workspace_panel.dart';
 /// bubbles. Entries animate in with the 160ms rise+fade entrance from
 /// the design tokens (reduced-motion → pure fade).
 class MessageList extends ConsumerStatefulWidget {
-  const MessageList({super.key, required this.state, this.jumpSeq, this.onResend});
+  const MessageList(
+      {super.key,
+      required this.state,
+      this.jumpSeq,
+      this.onResend,
+      this.scrollToTop});
 
   final ChatUiState state;
 
@@ -47,6 +52,12 @@ class MessageList extends ConsumerStatefulWidget {
   /// composer with that turn and arms the rewind. null hides the entry —
   /// the gateway doesn't implement rewind, or the session is read-only.
   final ValueChanged<UserEntry>? onResend;
+
+  /// Title-tap "back to top" signal (WeChat parity): the chat page bumps
+  /// the value on every header-title tap; each bump rolls the transcript
+  /// to the oldest end of the CURRENTLY loaded list — no fetches on the
+  /// way. null (dashboard branch) simply has nothing to listen to.
+  final ValueNotifier<int>? scrollToTop;
 
   @override
   ConsumerState<MessageList> createState() => _MessageListState();
@@ -85,6 +96,10 @@ class _MessageListState extends ConsumerState<MessageList> {
   BuildContext? _anchor;
   int? _builtMinI, _builtMaxI; // reverse-index range the itemBuilder covered
 
+  // ---- title-tap back-to-top ----
+  int _scrollToTopSeen = 0;
+  bool _rollingToTop = false;
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +107,52 @@ class _MessageListState extends ConsumerState<MessageList> {
     if (seq != null && seq > 0) {
       _pendingSeq = seq;
       _runSeqJump();
+    }
+    widget.scrollToTop?.addListener(_onScrollToTopSignal);
+  }
+
+  @override
+  void didUpdateWidget(covariant MessageList old) {
+    super.didUpdateWidget(old);
+    if (widget.scrollToTop != old.scrollToTop) {
+      old.scrollToTop?.removeListener(_onScrollToTopSignal);
+      widget.scrollToTop?.addListener(_onScrollToTopSignal);
+    }
+  }
+
+  void _onScrollToTopSignal() {
+    final v = widget.scrollToTop?.value ?? 0;
+    if (v > _scrollToTopSeen) {
+      _scrollToTopSeen = v;
+      _rollToTop();
+    }
+  }
+
+  /// Title-tap "back to top" (WeChat parity): roll the transcript to the
+  /// OLDEST end of the currently loaded list — reverse list, so that is
+  /// maxScrollExtent — without fetching pages on the way (the ask is the
+  /// loaded list only; scroll-up pagination is suppressed while the roll
+  /// runs). maxScrollExtent is estimated from built items and grows as
+  /// the roll builds deeper rows, so hop until it settles; a user grab
+  /// cancels the animateTo mid-flight and the offset check hands over.
+  Future<void> _rollToTop() async {
+    if (_rollingToTop || !_scroll.hasClients) return;
+    _rollingToTop = true;
+    try {
+      var prev = _scroll.offset;
+      for (var hop = 0; hop < 30; hop++) {
+        if (!mounted || !_scroll.hasClients) return;
+        final target = _scroll.position.maxScrollExtent;
+        if (_scroll.offset >= target - 2) return;
+        await _scroll.animateTo(target,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic);
+        if (!mounted || !_scroll.hasClients) return;
+        if (_scroll.offset < prev - 1) return; // user took over mid-roll
+        prev = _scroll.offset;
+      }
+    } finally {
+      _rollingToTop = false;
     }
   }
 
@@ -104,11 +165,21 @@ class _MessageListState extends ConsumerState<MessageList> {
   Future<void> _runSeqJump() async {
     final seq = _pendingSeq!;
     // Phase 1 — cover. loadMore is engine-guarded against re-entry.
+    // Coverage is cursor-based, NOT "any loaded entry has seq >= target":
+    // the newest page always satisfies that (diary targets typically sit
+    // many pages below the loaded window), which skipped the walk entirely
+    // and landed on the oldest loaded row instead. earliestSeq is the
+    // oldest seq the server actually returned and pages tile the archive
+    // contiguously, so earliestSeq <= target means the target's row range
+    // has been fetched (if the exact row was filtered server-side, phase
+    // 2 lands on the nearest surviving entry).
     final deadline = DateTime.now().add(const Duration(seconds: 20));
     while (mounted && DateTime.now().isBefore(deadline)) {
       final s = widget.state;
       if (!s.historyLoading) {
-        if (s.entries.any((e) => (e.seq ?? -1) >= seq) || !s.historyHasMore) break;
+        final earliest = s.earliestSeq;
+        if (earliest != null && earliest <= seq) break; // covered
+        if (!s.historyHasMore) break; // archive exhausted — closest end wins
         ref.read(chatStoreProvider.notifier).loadMore();
       }
       await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -128,17 +199,23 @@ class _MessageListState extends ConsumerState<MessageList> {
     _scroll.jumpTo((((s.entries.length - 1 - idx) * 240.0))
         .clamp(0.0, _scroll.position.maxScrollExtent));
     // Phase 3 — snap. The anchor registers when the target item builds;
-    // otherwise step one viewport toward the target based on where the
-    // built range actually landed, a few attempts, then settle.
+    // otherwise step toward the target by the estimated remaining
+    // distance (same 240px/entry constant as the coarse jump), measuring
+    // a FRESH built range each attempt — the running min/max across all
+    // passes is polluted by the initial viewport and would misjudge the
+    // direction. A few attempts, then settle on wherever we landed.
     for (var attempt = 0; attempt < 3 && mounted && _anchor == null; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 150));
       if (_anchor != null || !mounted || !_scroll.hasClients) break;
       final minI = _builtMinI, maxI = _builtMaxI, targetI = _targetI;
+      _builtMinI = _builtMaxI = null; // next pass re-measures
       if (minI == null || maxI == null || targetI == null) continue;
       if (targetI > maxI) {
-        _scroll.jumpTo((_scroll.offset + 700).clamp(0.0, _scroll.position.maxScrollExtent));
+        _scroll.jumpTo((_scroll.offset + (targetI - maxI) * 240.0)
+            .clamp(0.0, _scroll.position.maxScrollExtent));
       } else if (targetI < minI) {
-        _scroll.jumpTo((_scroll.offset - 700).clamp(0.0, _scroll.position.maxScrollExtent));
+        _scroll.jumpTo((_scroll.offset - (minI - targetI) * 240.0)
+            .clamp(0.0, _scroll.position.maxScrollExtent));
       } else {
         break;
       }
@@ -161,6 +238,7 @@ class _MessageListState extends ConsumerState<MessageList> {
 
   @override
   void dispose() {
+    widget.scrollToTop?.removeListener(_onScrollToTopSignal);
     _scroll.dispose();
     super.dispose();
   }
@@ -242,7 +320,12 @@ class _MessageListState extends ConsumerState<MessageList> {
       children: [
         NotificationListener<ScrollNotification>(
           onNotification: (n) {
-            if (n.depth == 0 && n.metrics.pixels > n.metrics.maxScrollExtent - 400) {
+            // !_rollingToTop: the title-tap roll rides the max extent by
+            // design — paginating on the way would turn "top of the
+            // loaded list" into "load the entire archive" hop after hop.
+            if (n.depth == 0 &&
+                !_rollingToTop &&
+                n.metrics.pixels > n.metrics.maxScrollExtent - 400) {
               notifier.loadMore();
             }
             // Reverse list: offset 0 is the newest message; past ~2
