@@ -767,9 +767,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
           leading: inline ? null : const ShellDrawerButton(),
           title: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            // WeChat parity: tapping the title rolls the transcript to
-            // the oldest end of the currently loaded list (no fetches).
-            onTap: () => _scrollToTopSignal.value++,
+            // Double-tap the title: stage 1 rolls the transcript to the
+            // oldest loaded entry, stage 2 (already at the oldest) flips
+            // one older page and rolls across it. Single taps stay inert.
+            onDoubleTap: () => _scrollToTopSignal.value++,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
