@@ -99,6 +99,11 @@ class _MessageListState extends ConsumerState<MessageList> {
   // ---- title-tap back-to-top ----
   int _scrollToTopSeen = 0;
   bool _rollingToTop = false;
+  // Newest double-tap wins: a fresh tap bumps the generation and stale
+  // rolls exit at their next checkpoint, so a second double-tap while an
+  // earlier roll is still settling re-evaluates position instead of
+  // being swallowed by the _rollingToTop re-entry guard.
+  int _rollGen = 0;
 
   @override
   void initState() {
@@ -128,31 +133,65 @@ class _MessageListState extends ConsumerState<MessageList> {
     }
   }
 
-  /// Title-tap "back to top" (WeChat parity): roll the transcript to the
-  /// OLDEST end of the currently loaded list — reverse list, so that is
-  /// maxScrollExtent — without fetching pages on the way (the ask is the
-  /// loaded list only; scroll-up pagination is suppressed while the roll
-  /// runs). maxScrollExtent is estimated from built items and grows as
-  /// the roll builds deeper rows, so hop until it settles; a user grab
-  /// cancels the animateTo mid-flight and the offset check hands over.
+  /// Title-tap "back to top" (WeChat parity), two-stage per double-tap:
+  /// 1. View not (nearly) at the oldest loaded entry → roll there, no
+  ///    fetches, one action per tap.
+  /// 2. Already at the oldest end → flip ONE older page and roll across
+  ///    it to the new oldest end.
+  /// Stage selection tolerates 24px: maxScrollExtent is an estimate that
+  /// drifts a few px after the first roll settles, and a hard `-2` read
+  /// the settled top as "not at the oldest" — the re-roll then returned
+  /// instantly and the tap did nothing. Scroll-up pagination stays
+  /// suppressed while _rollingToTop, so a roll can never chain-load
+  /// beyond the one flipped page; a user grab hands over immediately.
   Future<void> _rollToTop() async {
-    if (_rollingToTop || !_scroll.hasClients) return;
+    final gen = ++_rollGen;
+    if (!mounted || !_scroll.hasClients) return;
     _rollingToTop = true;
     try {
+      final atOldest =
+          _scroll.offset >= _scroll.position.maxScrollExtent - 24;
+      if (!atOldest) {
+        var prev = _scroll.offset;
+        for (var hop = 0; hop < 30; hop++) {
+          if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
+          final target = _scroll.position.maxScrollExtent;
+          if (_scroll.offset >= target - 2) return;
+          await _scroll.animateTo(target,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic);
+          if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
+          if (_scroll.offset < prev - 1) return; // user took over mid-roll
+          prev = _scroll.offset;
+        }
+        return; // the next double-tap flips a page
+      }
+      final entriesBefore =
+          ref.read(chatStoreProvider).active?.entries.length ?? 0;
+      // Engine-guarded; resolves after fetch + insert + publish.
+      await ref.read(chatStoreProvider.notifier).loadMore();
+      if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
+      if ((ref.read(chatStoreProvider).active?.entries.length ?? 0) ==
+          entriesBefore) {
+        return; // archive exhausted / fetch failed — stay put
+      }
+      // One frame for the freshly inserted page to build before rolling.
+      await WidgetsBinding.instance.endOfFrame;
+      if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
       var prev = _scroll.offset;
       for (var hop = 0; hop < 30; hop++) {
-        if (!mounted || !_scroll.hasClients) return;
+        if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
         final target = _scroll.position.maxScrollExtent;
         if (_scroll.offset >= target - 2) return;
         await _scroll.animateTo(target,
             duration: const Duration(milliseconds: 320),
             curve: Curves.easeOutCubic);
-        if (!mounted || !_scroll.hasClients) return;
+        if (gen != _rollGen || !mounted || !_scroll.hasClients) return;
         if (_scroll.offset < prev - 1) return; // user took over mid-roll
         prev = _scroll.offset;
       }
     } finally {
-      _rollingToTop = false;
+      if (gen == _rollGen) _rollingToTop = false;
     }
   }
 
