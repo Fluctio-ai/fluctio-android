@@ -101,6 +101,7 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 | `turn_pending` | （内部信号） | **不下发到 wire**（handler 吞掉），无需处理 |
 | `error` | `{"message":"..."}` | 错误提示 |
 | `done` | 无 data | 结束本轮；agent 零输出时 handler 合成 `error: "agent finished without emitting a response"` + 结束 |
+| `rewind` | `{"beforeSeq":N}`（`handlers.go:2406-2416`） | **撤回广播**（2026-12-05 实现）：持久化进 session_events，subscribe 实时与 `?since=` 重放都下发；客户端把本地 `seq >= beforeSeq` 的条目全部裁掉（发起端已本地裁剪，重复收到幂等） |
 
 另：subscribe 长连上还有 **legacy bus 帧**（`handlers.go:1666`）——`id:` 行缺失、载荷为 `{"text","parseMode"}`（无 `seq`/`type` 字段）。当前 web 端**直接忽略**无 `type` 的帧；实测载荷是其他 tab 的打字指示器（`"<uid>:<ts>-0; Typing..."`，高频广播），客户端必须同样忽略，否则 transcript 会被噪声刷屏。
 
@@ -111,9 +112,26 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 | `POST /api/chat` | 同步版本，等回复完返回 `{"reply":"..."}`（调试/降级用） |
 | `POST /api/chat/stop` | **显式停止**在飞 turn。body = chatRequest（只认 `agentId`+`sessionId`）。`200 {"stopped":true}` / `409 {"stopped":false}`（无在飞 turn）（`handlers.go:1261`） |
 | `POST /api/chat/steer` | 向在飞 turn 插话。body = chatRequest（`agentId`+`sessionId`+`message`）。`200 {"buffered":true}` / `409 {"buffered":false}`——客户端收 409 回退为普通发送（`handlers.go:1181`） |
+| `POST /api/chat/btw` | 主 turn 在飞时的**并发只读侧问**（btw）；响应是独立 SSE 流，帧格式与主 chat 流**不同**，见下方专节（`handlers.go:2644`） |
 | `POST /api/chat/team/stream` | 多 agent team 流（P2+） |
-| `GET /api/chat/subscribe?agentId=&sessionId=&since=` | 长连 SSE：重放 `seq>since` + 实时事件 + cron 异步回复（`handlers.go:1538`）。首帧 `: ok`；`since` 缺省或 `-1` = 只实时不回放；query 优先于 `Last-Event-ID` 头；回放后实时段按 `seq<=已发最大seq` 去重；`content_delta` 不转发；30s ping |
+| `GET /api/chat/subscribe?agentId=&sessionId=&since=` | 长连 SSE：重放 `seq>since` + 实时事件 + cron 异步回复（`handlers.go:1538`）。首帧 `: ok`；**`since` 缺省或 `-1` = 全量回放**（`ListSessionEventsSince(-1)` 的 `seq > -1` 匹配一切，`database.go:4699`；server.go 内注释自称 "live only, no replay" 与实现不符，2026-12-12 实测确认——客户端按 seq 去重，无副作用）；query 优先于 `Last-Event-ID` 头；回放后实时段按 `seq<=已发最大seq` 去重；`content_delta` 不转发；30s ping |
 | `POST /api/chat/recall-feedback` | 召回质量反馈（待补） |
+
+### `POST /api/chat/btw` — 侧问（2026-12-12 实现）
+
+主 turn 在飞时的并发只读侧问：从该会话**已落定**的历史回答一个新问题，主 turn 照常运行。路由 `internal/setup/server.go:408`；handler `internal/setup/handlers.go:2644 handleChatBtw`（请求体 `btwRequest` `handlers.go:2607`）；agent 侧 `internal/agent/btw.go:84 RunBTW`。web 消费参考 `web/src/lib/api.ts:1362 btwChat`。
+
+- 请求：body `{"agentId","sessionId","question"}`；`question`/`sessionId` trim 后不得为空。
+- 响应 = **独立 SSE 流，帧格式与主 chat 流不同**——无 `id:` 行、无 `seq`、无 `data` 外壳，扁平 JSON：
+  - `data: {"type":"delta","delta":"..."}` — 增量文本；
+  - `data: {"type":"error","error":"..."}` — 终态失败；
+  - `data: {"type":"done","answer":"..."}` — 终态成功，`answer` = 全文。**流截断未收到 `done` 视为失败**（web 同语义）。
+  - 30s `: ping` keepalive 注释行，与主 chat 流一致。
+- HTTP 错误（SSE 头之前）：`400` JSON 坏 / `question` 空 / `sessionId` 空；`401` 无凭据；`404` agent 不存在或非 owner；**`409` 该 agentId|sessionId 已有 btw 在跑**（`handlers.go:2616 beginBTW`）。SSE 开始后出错（如 session 不存在）→ `200` + `{"type":"error"}` 终帧。
+- **abort = 客户端断开即取消**：响应绑定 `r.Context()`，断连服务端立即终止——与主 turn「断连≠Stop、detached 续跑」语义**相反**（btw 零持久化，断连续跑纯烧 token）。因此 btw 无重连/重锚，取消 = 关闭请求。
+- **零持久化、零广播**：不进 history/transcript/session_events，subscribe 连接收不到任何帧；面板关闭 = 答案丢失（web BtwPanel 同语义）。
+- 无能力探测：`GET /api/chat/btw` 走 catch-all → 404（`handlers_rewind_test.go:68` 固化，与 rewind 的 405 探测不同）。客户端不做探测，409 按侧问运行中报错处理。
+- 语义边界：只读工具白名单（read_file/list_dir/get_time/web_search/web_fetch/memory_search/memory_fetch/knowledgebase_search(_raw)）；历史切到「最后一条已落定的 assistant 消息」（在途回复不泄漏）；上下文上限 60 条 / 48KB；不绕过主 turn 锁。
 
 ## 5. 会话管理
 
@@ -126,32 +144,32 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 | `PATCH /api/chat/sessions/{key}/chat-only` | 仅聊天模式开关，body `{"agentId","chatOnly":bool}`（agentId 也可走 query）→ `{"ok":true}`（`handlers.go:2039`，owner-only） |
 | `PATCH /api/chat/sessions/{key}/pin` | 置顶开关，body `{"agentId","pinned":bool}`（agentId 也可走 query）→ `{"ok":true}`（`handlers.go:2112`，owner-only）。纯展示元数据：每轮 SaveSession upsert 不触碰它，`pinned=true` 的会话在列表中置顶 |
 | `POST /api/chat/sessions/fork` | 分叉，body `{"agentId","sourceSessionKey","forkSeq"}` → `{"sessionKey":...}`。`forkSeq` 含端点，按父会话**自身**归档的位置取 `[:forkSeq+1]`（`session.ParentPrefixMessages`，按位置而非 seq 值）；小于 0 钳到 0，所以前缀不可能为空；只继承一代（fork 的归档不含它继承来的前缀，再 fork 会丢掉上现代际）；子会话复制 `project_id`，标题为空 |
-| `POST /api/chat/sessions/{key}/rewind` | **原地撤回到某条消息——待后端实现**（2026-12-05 提案），语义见下方「rewind 端点」 |
+| `POST /api/chat/sessions/{key}/rewind` | **原地撤回到某条消息**（已实现，2026-12-05），语义见下方「rewind 端点」 |
 | `GET /api/chat/history?agentId=&sessionId=&before=&limit=` | 历史消息（`handlers.go:1834`）。`before`=earliestSeq 上翻一页（缺省=最新页）；`limit` 默认 50 上限 200。响应 `{"history":[...],"earliestSeq":n,"hasMore":bool,"latestEventSeq":n?}`。条目（`agent/loop.go:1838`）：user=`{role,content,timestamp,seq,imageUrls?,senderName?...}`；assistant=`{role,content?,toolCalls?:[{id,name,arguments}],metadata?,timestamp,seq}`；tool=`{role,content,name,toolCallId,timestamp,seq,metadata?}`；notice 条目带 `kind`（`turn_aborted_notice`\|`compaction_notice`）无 seq；fork 继承前缀 seq<0 |
 | `GET /api/chat/todo?agentId=&sessionId=` | 读会话 todo.md → `{"items":[{"text","done","cancelled"?}],"raw"}`；文件缺失=空 items 非错误（`handlers.go:1701`） |
 | `DELETE /api/chat/todo?agentId=&sessionId=` | 用户清除待办（2026-12-05 新增，web 进度面板的 dismiss）：把 todo.md 归档为同日 `todo.<TS>.cancelled.md` 快照后清空 live 文件 → `{"ok":true,"archived":bool}`（`handlers.go:handleChatTodoClear`，路由 `server.go:384`）。幂等：本就缺失/为空 = `archived:false` 的 ok；agent 不存在=404 |
 | `GET /api/chats` | chat 列表（旧，分页 page/pageSize，含跨 agent 视图） |
 | `POST /api/agents/{id}/projects` (+GET/PATCH/DELETE) | 项目 CRUD；GET → `{"projects":[{id,name,description,pinned,createdAt,updatedAt}]}`（`handlers_projects.go:71`，`pinned` 恒返回非 omitempty），**顺序即展示序：`pinned DESC → updatedAt DESC`**（`store.ListProjects`）；POST body `{"name","description"}`；PATCH 各字段可选（`{"name"?,"description"?,"pinned"?}`）：仅 `pinned` 的 PATCH 走单列 UPDATE、不 bump updatedAt（`handlers_projects.go:194`），混合 PATCH 走 read-modify-write（bump updatedAt，pinned 经此保留）；POST sessions 属于「项目内新聊天」路径 |
 
-### `POST /api/chat/sessions/{key}/rewind` — 原地撤回（待后端实现）
+### `POST /api/chat/sessions/{key}/rewind` — 原地撤回（已实现）
 
-**状态：后端尚未实现。** App 端已按本契约实现，入口受能力探测控制；fluctio 侧落地后把本段改为「已实现」并补 handler 出处。
+**状态：后端已实现**（2026-12-05，fluctio `99290aa`/`51f925e`/`0434bcb`）。路由 `internal/setup/server.go:409`（owner + 可写会话守卫）；handler `internal/setup/handlers.go:2355 handleRewindSession`。
 
-- 请求：body `{"agentId": "agt_xxx", "beforeSeq": <int>}`。`beforeSeq` = 要回到的那条 user 消息的 seq。
-- 响应：`200 {"ok": true, "removed": <n>}`（`removed` = 被删归档行数，仅供诊断）。
+- 请求：body `{"agentId": "agt_xxx", "beforeSeq": <int>}`。`beforeSeq` = 要回到的那条 user 消息的 seq，**该条及其后全部撤除**（inclusive）。
+- 响应：`200 {"ok": true, "removed": <n>}`（`removed` = 归档行裁撤数，仅供诊断）。
 - 语义：
-  - 删除该会话 `seq >= beforeSeq` 的**全部**归档消息，含 `beforeSeq` 那条 user 消息本身；之后 `GET /api/chat/history` 只返回 `seq < beforeSeq` 的行。
-  - LLM 工作集同步裁剪，**不得残留**被删轮次的任何内容——压缩摘要概括过被删轮次时，需回退到未压缩消息或重建摘要。
-  - **seq 不得复用**：撤回后新消息的 seq 必须大于该会话历史上用过的最大 seq。物理删行会让 `COALESCE(MAX(seq), -1) + 1` 重新占用旧编号，日记 `#seq-N` 深链（§8）和 fork 前缀（按 seq 取父归档）就会指到别的消息——建议软删除标记（history 与工作集读取时过滤），或保留 seq 水位。
+  - 删除该会话 `seq >= beforeSeq` 的**全部**归档消息——实现为软删除 tombstone，**seq 不复用**（`#seq-N` 深链 §8 与 fork 前缀不受影响）；之后 `GET /api/chat/history` 只返回 `seq < beforeSeq` 的行。
+  - LLM 工作集从存活前缀重建，summary 水位降到 `beforeSeq-1`（`RewindWebChatSession` `loop.go:2421`）。
   - 不回退工具副作用：被删轮次里 agent 已执行的文件操作、记忆写入等保持不变。
-- 错误（形状同 §0；`code` 与删除会话的 409 同款）：
-  - `400`：`beforeSeq` 非法（负数，或不是该会话自身的消息——fork 继承前缀 seq<0 不可撤回）。
-  - `404`：会话不存在。
+  - 把会话裁空时（`beforeSeq` 覆盖全部消息），该会话从 `GET /api/chat/sessions` 列表**消失**（列表链 `handlers.go:1959` → `agent/loop.go:2277` → `session/manager.go:1431` → store 层只列有消息的会话，2026-12-12 实测确认）；客户端本地缓存可能残留幽灵条目直到下次列表刷新。
+- 错误（形状同 §0）：
+  - `400`：JSON 坏 / `agentId` 缺 / `beforeSeq` 负数 / 目标不是该会话自身的 live user 行（fork 继承前缀 seq<0 不可撤回）。
+  - `401`：无凭据；`404`：会话或 agent 不存在。
   - `409`，`code: "turn_in_flight"`：该会话有回合在跑，先 `POST /api/chat/stop`。
-  - `409`，`code: "has_fork_children"`：存在 `parent_session_key` 指向该会话且 `parent_fork_seq >= beforeSeq` 的子会话——它们的只读前缀会被改变。
-- 能力探测：`GET /api/chat/sessions/{key}/rewind` 返回 `405` 即支持。Go 1.22+ `ServeMux` 对「路径已注册、方法不匹配」固定回 405，不进入 handler（无需鉴权、无副作用）；未注册的路径回 404。客户端把 405 以外的任何结果都按「不支持」处理。
-- 多端同步（可选，建议）：撤回成功后向该会话的 subscribe 连接广播 `{"type":"rewind","data":{"beforeSeq":N}}`，在线的其它端据此本地裁剪；未实现时其它端要刷新才一致。
-- 实现落点（供参考）：路由 `internal/setup/server.go`（fork 路由旁）；handler `internal/setup/handlers.go`（`handleForkSession` 旁）；工作集 `internal/session/manager.go`（`Session.Messages`，`RollbackLastUser` 是同类先例）；归档 `internal/store/database.go`（`session_messages`，`DeleteLastUserMessages` 是同类先例）。
+  - `409`，`code: "has_fork_children"`：存在 fork 子会话依赖该前缀。
+  - `500`，`code: "unsupported"`：file-backed dev 模式。
+- 能力探测：`GET /api/chat/sessions/{key}/rewind` **显式注册**为 405 + `Allow: POST`（无需鉴权、无副作用，`server.go:414-417`，注释明确写给 mobile client）；客户端把 405 以外的任何结果（含 404/网络错）都按「不支持」处理。app 现行探测逻辑与此一致。
+- 多端同步（已实现）：撤回成功后向 `session_events` 持久化一条 `rewind` 事件并 Publish 到 hub（`handlers.go:2406-2416`）。该会话的 subscribe 连接（实时与 `?since=` 重放 alike）会收到 `id:<seq>` + `data:{"seq":N,"type":"rewind","data":{"beforeSeq":M}}`——在线的其它端据此本地裁剪 transcript（移除 `seq >= beforeSeq` 的全部条目；发起端本地已先裁剪，重复收到幂等）。
 
 新会话 key 约定：web 端生成 `s-<unix_ms>-<rand6>`（`chat/page.tsx:24`）；`web-ui` 是历史默认会话。`sessionId` 空串=沿用当前。
 
@@ -298,6 +316,7 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 
 ## 附：版本
 
+- 契约 v0.7（2026-12-12）：对齐 fluctio `1027fb4`（/btw）与 `99290aa`（rewind 落地）——§4 新增 `POST /api/chat/btw` 侧问专节（独立 SSE、扁平帧 delta/error/done、abort=断开即取消、零持久化零广播、409 互斥）；§4 事件表补 `rewind` 广播事件、§5 rewind 节由「提案」转「已实现」（405 探测不变、补 handler 出处与错误码全集）。主 chat 流事件 type 无新增（loop guard 截断说明走 `content` 正文，`tool_search`/`mcp_invoke` 走既有 tool_call 形状）。
 - 契约 v0.6（2026-12-05）：对齐 fluctio `9a6042d`/`6b3d74d`——`reconnecting` data 增加可选 `reason`（`"rate_limit"` = 上游 429 退避，不持久化）；新增 `DELETE /api/chat/todo`（归档并清除会话待办，web 进度面板 dismiss 同源）。
 - 契约 v0.5（2026-12-05）：§5 新增 `POST /api/chat/sessions/{key}/rewind` 原地撤回端点——**提案，后端待实现**（含能力探测约定）；fork 行补上已核实的语义（`ParentPrefixMessages` 按位置取前缀、只继承一代）。
 - 契约 v0.4（2026-12-02）：后端移除 workflow 子系统（fluctio `73790b1`）；§8 换为 Research 画布端点（出处 `internal/setup/handlers_research.go`，路由 `server.go:364-372`），补 `ResearchNode.summary`（turn 运行中先落摘要）与 compose（同步 ≤10min）。
