@@ -229,7 +229,12 @@ class Composer extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 _ToolButton(
-                  icon: LucideIcons.messageCircleQuestionMark,
+                  // Bare question mark (user call): the bubble-shaped
+                  // variants all collide with the chat-only toggle next
+                  // door. lucide 3.1.20 has no bare question-mark glyph —
+                  // Material's is the same linear weight (same pragmatic
+                  // mix as Icons.stop in _ActionButton).
+                  icon: Icons.question_mark,
                   tooltip: l.btwTitle,
                   onTap: onBtw,
                 ),

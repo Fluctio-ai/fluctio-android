@@ -15,8 +15,10 @@ import '../../chat/chat_controller.dart';
 import '../../chat/chat_repo.dart';
 import '../../chat/markdown.dart';
 import '../../chat/models.dart';
+import '../../chat/reply_options.dart';
 import '../../files/file_preview.dart';
 import '../../files/workspace_files.dart';
+import 'message_list.dart' show OptionButton;
 import '../../api/api_client.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_theme.dart';
@@ -25,6 +27,7 @@ import '../../theme/tokens.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/row_actions_menu.dart';
 import '../../ui/row_meta.dart';
+import '../../ui/press_scale.dart';
 import '../../ui/slide_action.dart';
 import '../../ui/load_states.dart';
 import 'typing_dots.dart';
@@ -495,14 +498,17 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
     });
   }
 
-  Future<void> _ask() async {
-    final question = _question.text.trim();
+  /// [preset] = a quick-reply chip tap: the label becomes the follow-up
+  /// question directly (main-transcript chip parity — tap fires, no new
+  /// reply channel); null = the input field's content.
+  Future<void> _ask([String? preset]) async {
+    final question = (preset ?? _question.text).trim();
     if (question.isEmpty || _running) return;
     final l = AppLocalizations.of(context)!;
     final cancel = CancelToken();
     _cancel = cancel;
     setState(() {
-      _question.clear();
+      if (preset == null) _question.clear();
       _buf.clear();
       _answer = '';
       _error = '';
@@ -587,6 +593,10 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
+    // Rendering-time split — the raw answer (```options block included)
+    // stays in [_answer] so copy/cache stay lossless, same as the
+    // main transcript's entry.text.
+    final reply = splitReplyOptions(_answer);
     return SafeArea(
       child: Padding(
         // The keyboard pushes the sheet up; without this the input row
@@ -603,7 +613,7 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
                 child: Row(
                   children: [
-                    Icon(LucideIcons.messageCircleQuestionMark,
+                    Icon(Icons.question_mark,
                         size: 16, color: scheme.primary),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(
@@ -626,8 +636,32 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (_answer.isNotEmpty)
-                              transcriptMarkdown(context, _answer),
+                            // Quick-reply chips (```options fenced block)
+                            // split at render time — the same protocol as
+                            // the main transcript (message_list.dart, web
+                            // chat-screen.tsx:3111); sheet state stays raw.
+                            // A chip tap fires the label as the next side
+                            // question; caveat inherent to btw: the next
+                            // run reads committed session history, not
+                            // this answer (btw persists nothing).
+                            if (reply.text.isNotEmpty)
+                              transcriptMarkdown(context, reply.text),
+                            if (reply.options.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final opt in reply.options)
+                                      OptionButton(
+                                        label: opt,
+                                        onPressed:
+                                            _running ? null : () => _ask(opt),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             if (_running)
                               const Padding(
                                 padding: EdgeInsets.only(top: AppSpace.sm),
@@ -674,18 +708,46 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
                       ),
                     ),
                     const SizedBox(width: AppSpace.sm),
-                    // Listens to the controller directly so a keystroke
-                    // rebuilds only the send button — a setState would
-                    // re-render the whole sheet (markdown included).
+                    // Same face as the composer's send button
+                    // (_ActionButton): 36px rounded square, primary fill
+                    // when live — a filledTonal circle read as a foreign
+                    // element next to the real composer.
                     ValueListenableBuilder(
                       valueListenable: _question,
-                      builder: (context, value, _) => IconButton.filledTonal(
-                        tooltip: l.chatSend,
-                        onPressed: value.text.trim().isNotEmpty && !_running
-                            ? _ask
-                            : null,
-                        icon: const Icon(LucideIcons.send, size: 20),
-                      ),
+                      builder: (context, value, _) {
+                        final enabled =
+                            value.text.trim().isNotEmpty && !_running;
+                        return Tooltip(
+                          message: l.chatSend,
+                          child: TactileScale(
+                            enabled: enabled,
+                            child: InkWell(
+                              onTap: enabled ? _ask : null,
+                              borderRadius: AppRadius.controlBorder,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    borderRadius: AppRadius.controlBorder,
+                                    color: enabled
+                                        ? scheme.primary
+                                        : scheme.secondaryContainer,
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.send,
+                                    size: 16,
+                                    color: enabled
+                                        ? scheme.onPrimary
+                                        : scheme.outline,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

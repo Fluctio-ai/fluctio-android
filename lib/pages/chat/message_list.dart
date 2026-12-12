@@ -972,7 +972,7 @@ class _AssistantBubble extends ConsumerWidget {
                       runSpacing: 8,
                       children: [
                         for (final opt in reply.options)
-                          _OptionButton(
+                          OptionButton(
                             label: opt,
                             onPressed: optionsStale
                                 ? null
@@ -1562,7 +1562,7 @@ class _AuthCard extends ConsumerWidget {
               runSpacing: 4,
               children: [
                 for (final option in entry.options)
-                  _OptionButton(
+                  OptionButton(
                     label: option.label(locale),
                     onPressed: entry.answered
                         ? null
@@ -1577,9 +1577,11 @@ class _AuthCard extends ConsumerWidget {
   }
 }
 
-/// Option chip shared by quick-reply rows and the auth-prompt card.
-class _OptionButton extends StatelessWidget {
-  const _OptionButton({required this.label, this.onPressed});
+/// Option chip shared by quick-reply rows, the auth-prompt card and the
+/// /btw side-question sheet (panels.dart) — one face for every tappable
+/// model-suggested choice.
+class OptionButton extends StatelessWidget {
+  const OptionButton({super.key, required this.label, this.onPressed});
 
   final String label;
   final VoidCallback? onPressed;
