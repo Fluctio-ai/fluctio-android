@@ -229,7 +229,7 @@ class Composer extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 _ToolButton(
-                  icon: LucideIcons.circleHelp,
+                  icon: LucideIcons.messageCircleQuestionMark,
                   tooltip: l.btwTitle,
                   onTap: onBtw,
                 ),

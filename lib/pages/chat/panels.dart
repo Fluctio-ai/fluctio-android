@@ -603,7 +603,7 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
                 child: Row(
                   children: [
-                    Icon(LucideIcons.circleHelp,
+                    Icon(LucideIcons.messageCircleQuestionMark,
                         size: 16, color: scheme.primary),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(
