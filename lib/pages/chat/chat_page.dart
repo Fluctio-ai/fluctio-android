@@ -940,6 +940,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         onPickAttachments: _showAttachMenu,
                         onRemoveImage: (i) => setState(() => _pendingImages.removeAt(i)),
                         onRemoveFile: (i) => setState(() => _pendingFiles.removeAt(i)),
+                        onBtw: activeSessionId == null
+                            ? null
+                            : () => showBtwSheet(context,
+                                agentId: selected.id, sessionId: activeSessionId),
                         onSend: _send,
                         onSteer: _steer,
                         onStop: () => ref.read(chatStoreProvider.notifier).stop(),

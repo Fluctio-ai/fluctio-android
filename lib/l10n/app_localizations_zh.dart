@@ -353,6 +353,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatSteer => '插话到当前回合';
 
   @override
+  String get btwTitle => '侧问';
+
+  @override
+  String get btwInputHint => '就此对话提问…';
+
+  @override
+  String get btwBusy => '该会话已有侧问在运行';
+
+  @override
+  String get btwInterrupted => '回答中断，未完成';
+
+  @override
   String get chatToday => '今天';
 
   @override

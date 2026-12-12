@@ -401,6 +401,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatSteer => 'Steer the running turn';
 
   @override
+  String get btwTitle => 'Side question';
+
+  @override
+  String get btwInputHint => 'Ask about this conversation…';
+
+  @override
+  String get btwBusy => 'A side question is already running for this session';
+
+  @override
+  String get btwInterrupted => 'The answer was cut off before completion';
+
+  @override
   String get chatToday => 'Today';
 
   @override

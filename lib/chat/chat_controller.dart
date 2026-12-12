@@ -265,8 +265,8 @@ final todoProvider = FutureProvider.family<TodoData, (String, String)>((ref, key
 /// Probed once per server + account and re-run when either changes. The
 /// route check needs no real session — the 405 is answered before any
 /// handler runs — so the placeholder key keeps the probe independent of
-/// the open conversation. False hides the resend entry (the endpoint is
-/// still 待后端实现 on most deployments).
+/// the open conversation. False hides the resend entry (older gateways
+/// predating the rewind route keep it hidden).
 final chatRewindSupportedProvider = FutureProvider<bool>((ref) {
   final auth = ref.watch(
       authControllerProvider.select((s) => (s.status, s.baseUrl, s.sid)));
@@ -578,6 +578,35 @@ class ChatStoreController extends Notifier<ChatStore> {
     } catch (_) {
       // Best-effort: the re-anchor above already retried the live path,
       // and the gesture is always repeatable.
+    }
+  }
+
+  /// History resync for a rewind broadcast (contract §5 multi-device
+  /// sync). Differs from [refreshLatest]: it targets the frame's OWN
+  /// session — the reload must not be abandoned because the user
+  /// switched away inside the RTT window (that loss is sticky: the
+  /// re-anchor cursor has already consumed the rewind event, and an
+  /// already-open session never reloads history again), and it must not
+  /// open a subscribe for a session the user has already left. The
+  /// engines map holds every session, so loadHistory on a background
+  /// engine is safe. Also skips the message-seq "nothing new" gate on
+  /// purpose: a rewind SHRINKS the message space, which the gate is
+  /// structurally blind to.
+  Future<void> _resyncHistory(String agentId, String sessionId) async {
+    if (_disposed) return;
+    final key = sessionKeyOf(agentId, sessionId);
+    final engine = _engines[key];
+    if (engine == null) return;
+    try {
+      final page =
+          await ref.read(chatRepoProvider).history(agentId, sessionId);
+      if (!ref.mounted) return;
+      engine.loadHistory(page, older: false);
+      _markDirty(key);
+      _publish();
+    } catch (_) {
+      // Best-effort: the engine's local cut already removed the
+      // seq-bearing entries; the next gesture / re-anchor covers the rest.
     }
   }
 
@@ -1013,6 +1042,10 @@ class ChatStoreController extends Notifier<ChatStore> {
           );
     }
     if (effects.titleChanged) ref.read(sessionsProvider.notifier).reload(keep: true);
+    // Rewind broadcast: the engine's best-effort local cut can miss (live
+    // entries carry no seq), so resync from history — addressed to the
+    // frame's own session, not the active one (see _resyncHistory).
+    if (effects.transcriptReset) unawaited(_resyncHistory(agentId, sessionId));
     _schedulePublish();
   }
 

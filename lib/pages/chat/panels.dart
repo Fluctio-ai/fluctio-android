@@ -1,4 +1,6 @@
+import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,8 +10,10 @@ import '../kb/kb_editor_page.dart';
 import '../kb/todo_views.dart' show TodoBody;
 
 
+import '../../api/sse.dart';
 import '../../chat/chat_controller.dart';
 import '../../chat/chat_repo.dart';
+import '../../chat/markdown.dart';
 import '../../chat/models.dart';
 import '../../files/file_preview.dart';
 import '../../files/workspace_files.dart';
@@ -23,6 +27,7 @@ import '../../ui/row_actions_menu.dart';
 import '../../ui/row_meta.dart';
 import '../../ui/slide_action.dart';
 import '../../ui/load_states.dart';
+import 'typing_dots.dart';
 
 /// One session row (drawer, chat list, share picker): WeChat layout —
 /// timestamp on the title line's right, channel/chat-only marks where
@@ -421,6 +426,272 @@ class _TodoSheet extends ConsumerWidget {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Side question (/btw, contract §4): ask about the open conversation's
+/// committed history over an independent SSE stream while the main turn
+/// keeps running. Deliberately bypasses ChatEngine (single-turn
+/// assumption) — the sheet owns its stream, and closing it cancels the
+/// request: abort = disconnect server-side, answer lost (web BtwPanel
+/// parity; zero persistence, zero broadcast).
+Future<void> showBtwSheet(
+  BuildContext context, {
+  required String agentId,
+  required String sessionId,
+}) {
+  return showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    barrierColor: AppTheme.scrimColor,
+    builder: (_) => _BtwSheet(agentId: agentId, sessionId: sessionId),
+  );
+}
+
+class _BtwSheet extends ConsumerStatefulWidget {
+  const _BtwSheet({required this.agentId, required this.sessionId});
+
+  final String agentId;
+  final String sessionId;
+
+  @override
+  ConsumerState<_BtwSheet> createState() => _BtwSheetState();
+}
+
+class _BtwSheetState extends ConsumerState<_BtwSheet> {
+  final _question = TextEditingController();
+
+  /// Abort = close the connection = the server cancels the run.
+  CancelToken? _cancel;
+
+  /// Deltas buffer here; [_answer] only updates on the flush timer (see
+  /// [_scheduleFlush]) and on terminal frames.
+  final _buf = StringBuffer();
+  String _answer = '';
+  String _error = '';
+  bool _running = false;
+  Timer? _flushTimer;
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    _cancel?.cancel('disposed');
+    _question.dispose();
+    super.dispose();
+  }
+
+  /// Deltas land at token frequency (~20/s); flushing per frame would
+  /// rebuild the markdown answer at the same rate on top of the main
+  /// transcript's own publish cadence — same trade-off as
+  /// ChatStoreController._schedulePublish (80ms → ≤12fps).
+  void _scheduleFlush() {
+    _flushTimer ??= Timer(const Duration(milliseconds: 80), () {
+      _flushTimer = null;
+      if (mounted) setState(() => _answer = _buf.toString());
+    });
+  }
+
+  Future<void> _ask() async {
+    final question = _question.text.trim();
+    if (question.isEmpty || _running) return;
+    final l = AppLocalizations.of(context)!;
+    final cancel = CancelToken();
+    _cancel = cancel;
+    setState(() {
+      _question.clear();
+      _buf.clear();
+      _answer = '';
+      _error = '';
+      _running = true;
+    });
+    try {
+      // Direct SSE consumption — the main stream sets the same precedent
+      // (the controller consumes sse.post itself); parseBtwFrame is the
+      // testable part (contract §4 flat frames).
+      await for (final frame in ref.read(chatRepoProvider).sse.post(
+            '/api/chat/btw',
+            body: {
+              'agentId': widget.agentId,
+              'sessionId': widget.sessionId,
+              'question': question,
+            },
+            cancelToken: cancel,
+          )) {
+        final parsed = parseBtwFrame(frame.data);
+        if (parsed == null) continue;
+        switch (parsed) {
+          case BtwDelta(:final delta):
+            if (mounted) {
+              _buf.write(delta);
+              _scheduleFlush();
+            }
+          case BtwDone(:final answer):
+            // The full text is authoritative over the accumulated deltas.
+            _flushTimer?.cancel();
+            _flushTimer = null;
+            if (mounted) {
+              setState(() {
+                _answer = answer;
+                _running = false;
+              });
+            }
+          case BtwError(:final error):
+            _flushTimer?.cancel();
+            _flushTimer = null;
+            if (mounted) {
+              setState(() {
+                _answer = _buf.toString();
+                _error = error.isNotEmpty ? error : l.errorNetwork;
+                _running = false;
+              });
+            }
+        }
+      }
+      // Stream closed: a done/error frame settles [_running] above; a
+      // closure without one means the stream was cut before completion —
+      // failure (contract: 流截断未收到 done = 失败).
+      if (!cancel.isCancelled && mounted && _running) {
+        _flushTimer?.cancel();
+        _flushTimer = null;
+        setState(() {
+          _answer = _buf.toString();
+          _running = false;
+          _error = l.btwInterrupted;
+        });
+      }
+    } catch (e) {
+      if (cancel.isCancelled || !mounted) return;
+      String message;
+      if (e is DioException && e.response?.statusCode == 409) {
+        message = l.btwBusy;
+      } else {
+        final body = await sseErrorText(e);
+        message = body == null || body.isEmpty ? apiErrorMessage(e, l) : body;
+      }
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      if (cancel.isCancelled || !mounted) return;
+      setState(() {
+        _answer = _buf.toString();
+        _running = false;
+        _error = message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        // The keyboard pushes the sheet up; without this the input row
+        // hides under it.
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.circleHelp,
+                        size: 16, color: scheme.primary),
+                    const SizedBox(width: AppSpace.sm),
+                    Expanded(
+                      child: Text(l.btwTitle,
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 18),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: _answer.isEmpty && _error.isEmpty && !_running
+                    ? const SizedBox.shrink()
+                    : SingleChildScrollView(
+                        padding:
+                            const EdgeInsets.fromLTRB(20, 0, 20, AppSpace.sm),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_answer.isNotEmpty)
+                              transcriptMarkdown(context, _answer),
+                            if (_running)
+                              const Padding(
+                                padding: EdgeInsets.only(top: AppSpace.sm),
+                                child: TypingDots(size: 4),
+                              ),
+                            if (_error.isNotEmpty)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(top: AppSpace.xs),
+                                child: Text(
+                                  _error,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: scheme.error),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.md),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _question,
+                        // One question at a time (the server 409s a second
+                        // concurrent btw for the session anyway).
+                        enabled: !_running,
+                        onSubmitted: (_) => _ask(),
+                        minLines: 1,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.send,
+                        // Composer half (transcript size, 1.5) — the
+                        // sibling of the main composer's input face.
+                        style: const TextStyle(
+                            fontSize: AppType.transcript, height: 1.5),
+                        decoration: InputDecoration(
+                          hintText: l.btwInputHint,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    // Listens to the controller directly so a keystroke
+                    // rebuilds only the send button — a setState would
+                    // re-render the whole sheet (markdown included).
+                    ValueListenableBuilder(
+                      valueListenable: _question,
+                      builder: (context, value, _) => IconButton.filledTonal(
+                        tooltip: l.chatSend,
+                        onPressed: value.text.trim().isNotEmpty && !_running
+                            ? _ask
+                            : null,
+                        icon: const Icon(LucideIcons.send, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

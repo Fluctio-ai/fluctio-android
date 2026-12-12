@@ -231,9 +231,16 @@ class ChatUiState {
 /// pure engine can't make (refresh session metadata after a title change
 /// / reload lists after a turn).
 class FrameEffects {
-  const FrameEffects({this.turnDone = false, this.titleChanged = false, this.authPrompt});
+  const FrameEffects(
+      {this.turnDone = false, this.titleChanged = false, this.transcriptReset = false, this.authPrompt});
   final bool turnDone;
   final bool titleChanged;
+
+  /// A `rewind` frame arrived: the server removed transcript rows, and the
+  /// engine's in-memory cut is best-effort only (entries built on the live
+  /// path carry no seq, so the seq-keyed cut can miss) — the controller
+  /// force-reloads history so server truth wins.
+  final bool transcriptReset;
 
   /// Non-null when this frame was an auth_prompt (carries its
   /// description) — the controller turns it into a background
@@ -681,6 +688,18 @@ class ChatEngine {
           text: map['content'] as String? ?? '',
           tone: NoticeTone.info,
         ));
+      case 'rewind':
+        // A rewind completed somewhere (contract §5 multi-device sync —
+        // the subscribe connection delivers it live and on ?since=
+        // replay alike). The local cut is best-effort: entries built on
+        // the live path carry no seq, so the seq-keyed match can miss —
+        // the transcriptReset effect makes the controller resync from
+        // history regardless (server truth wins). beforeSeq 0 = rewind
+        // everything is legal (server archives start at seq 0).
+        final raw = map['beforeSeq'];
+        final beforeSeq = raw is int ? raw : raw is num ? raw.toInt() : -1;
+        if (beforeSeq >= 0) truncateFromSeq(beforeSeq);
+        return const FrameEffects(transcriptReset: true);
       case 'reconnecting':
         final attempt = map['attempt'];
         if (attempt is int) _statusHint = '$attempt';

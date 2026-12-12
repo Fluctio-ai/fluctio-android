@@ -740,6 +740,30 @@ abstract class AppLocalizations {
   /// **'插话到当前回合'**
   String get chatSteer;
 
+  /// No description provided for @btwTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'侧问'**
+  String get btwTitle;
+
+  /// No description provided for @btwInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'就此对话提问…'**
+  String get btwInputHint;
+
+  /// No description provided for @btwBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'该会话已有侧问在运行'**
+  String get btwBusy;
+
+  /// No description provided for @btwInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'回答中断，未完成'**
+  String get btwInterrupted;
+
   /// No description provided for @chatToday.
   ///
   /// In zh, this message translates to:

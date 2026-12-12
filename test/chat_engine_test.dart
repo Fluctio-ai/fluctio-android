@@ -459,4 +459,80 @@ void main() {
       expect((e.snapshot().entries.single as UserEntry).imageUrls.single, startsWith('data:'));
     });
   });
+
+  group('rewind broadcast (contract §5 multi-device sync)', () {
+    ChatEngine loaded() => ChatEngine()
+      ..loadHistory(
+          HistoryPage(
+            messages: const [
+              HistoryMessage(role: 'user', content: 'q1', seq: 1),
+              HistoryMessage(role: 'assistant', content: '', seq: 2, toolCalls: [
+                ToolCallData(id: 'c1', name: 'search', arguments: '{}'),
+              ]),
+              HistoryMessage(role: 'tool', content: 'hits', name: 'search', toolCallId: 'c1', seq: 2),
+              HistoryMessage(role: 'user', content: 'q2', seq: 3),
+              HistoryMessage(role: 'assistant', content: 'a2', seq: 4),
+            ],
+            earliestSeq: 1,
+            hasMore: false,
+            latestSeq: 4,
+          ),
+          older: false);
+
+    test('a rewind frame cuts every entry with seq >= beforeSeq and asks for a resync', () {
+      final e = loaded();
+      final effects = e.applyFrame(5, {'seq': 5, 'type': 'rewind', 'data': {'beforeSeq': 3}});
+      expect(effects.transcriptReset, isTrue,
+          reason: 'the local cut is best-effort; the controller reloads history regardless');
+      final state = e.snapshot();
+      expect(state.entries.whereType<UserEntry>().map((u) => u.text), ['q1']);
+      // The paired tool card carries its assistant message's seq (2) — it
+      // survives; the cut assistant answer does not.
+      expect(state.entries.whereType<ToolEntry>().map((t) => t.name), ['search']);
+      expect(state.entries.whereType<AssistantEntry>(), isEmpty);
+      expect(state.phase, TurnPhase.idle);
+      expect(state.lastSeq, 5, reason: 'the rewind event advances the subscribe cursor');
+    });
+
+    test('replaying the same rewind frame is a no-op', () {
+      final e = loaded();
+      e.applyFrame(5, {'seq': 5, 'type': 'rewind', 'data': {'beforeSeq': 3}});
+      e.applyFrame(5, {'seq': 5, 'type': 'rewind', 'data': {'beforeSeq': 3}});
+      expect(e.snapshot().entries.whereType<UserEntry>().map((u) => u.text), ['q1']);
+      expect(e.lastSeq, 5);
+    });
+
+    test('beforeSeq 0 rewinds everything (server archives start at seq 0)', () {
+      final e = loaded();
+      e.applyFrame(5, {'seq': 5, 'type': 'rewind', 'data': {'beforeSeq': 0}});
+      expect(e.snapshot().entries.whereType<UserEntry>(), isEmpty);
+      expect(e.lastSeq, 5);
+    });
+
+    test('a mid-turn rewind settles the turn and drops the live tail', () {
+      final e = loaded();
+      e.beginSend('q3', const []);
+      e.applyFrame(null, {'seq': -1, 'type': 'content_delta', 'data': {'delta': 'partial'}});
+      final effects = e.applyFrame(6, {'seq': 6, 'type': 'rewind', 'data': {'beforeSeq': 3}});
+      expect(effects.transcriptReset, isTrue);
+      final state = e.snapshot();
+      expect(state.phase, TurnPhase.idle);
+      expect(state.entries.whereType<UserEntry>().map((u) => u.text), ['q1']);
+      expect(state.entries.where((x) => x is AssistantEntry && x.streaming), isEmpty);
+    });
+
+    test('a pure-live transcript has no seqs to cut — it relies on the resync effect', () {
+      // Regression for the first e2e rewind run: entries built on the live
+      // path (optimistic user bubble + streamed answer) carry no seq, so
+      // the seq-keyed cut misses entirely and the transcriptReset effect
+      // (controller force-reload) is the only thing that heals the view.
+      final e = ChatEngine();
+      e.beginSend('q1', const []);
+      e.applyFrame(null, {'seq': -1, 'type': 'content_delta', 'data': {'delta': 'partial'}});
+      final effects = e.applyFrame(1, {'seq': 1, 'type': 'rewind', 'data': {'beforeSeq': 0}});
+      expect(effects.transcriptReset, isTrue);
+      expect(e.snapshot().entries.whereType<UserEntry>().map((u) => u.text), ['q1'],
+          reason: 'the local cut cannot match seq-less entries; the reload heals instead');
+    });
+  });
 }

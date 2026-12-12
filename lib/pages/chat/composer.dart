@@ -35,6 +35,7 @@ class Composer extends StatelessWidget {
     required this.onPickAttachments,
     required this.onRemoveImage,
     required this.onRemoveFile,
+    this.onBtw,
     this.focusNode,
     this.resendArmed = false,
     this.onCancelResend,
@@ -87,6 +88,13 @@ class Composer extends StatelessWidget {
   final VoidCallback onPickAttachments;
   final void Function(int index) onRemoveImage;
   final void Function(int index) onRemoveFile;
+
+  /// Opens the side-question sheet (POST /api/chat/btw) for the open
+  /// conversation. Pure read, so it stays enabled mid-turn (that is the
+  /// point: ask while the turn runs) and on read-only sessions — the
+  /// web panel's streaming-only mount is a layout artifact, not an
+  /// endpoint precondition (contract §4).
+  final VoidCallback? onBtw;
   final VoidCallback onSend;
   final VoidCallback onSteer;
   final VoidCallback onStop;
@@ -218,6 +226,12 @@ class Composer extends StatelessWidget {
                   onTap: readOnly
                       ? null
                       : () => onToggleThinking(!thinkingEnabled),
+                ),
+                const SizedBox(width: 8),
+                _ToolButton(
+                  icon: LucideIcons.circleHelp,
+                  tooltip: l.btwTitle,
+                  onTap: onBtw,
                 ),
                 const Spacer(),
                 _ActionButton(

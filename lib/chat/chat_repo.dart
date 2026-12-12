@@ -220,3 +220,55 @@ class ChatRepo {
     }
   }
 }
+
+/// One parsed /btw side-question frame (contract §4 POST /api/chat/btw):
+/// an independent SSE stream of flat JSON — no `id:` line, no seq, no
+/// `data` envelope, unlike the main chat stream.
+sealed class BtwFrame {
+  const BtwFrame();
+}
+
+/// Incremental answer text.
+class BtwDelta extends BtwFrame {
+  const BtwDelta(this.delta);
+  final String delta;
+}
+
+/// Terminal failure — the server-side run died before answering.
+class BtwError extends BtwFrame {
+  const BtwError(this.error);
+  final String error;
+}
+
+/// Terminal success — [answer] is the full text, authoritative over the
+/// accumulated deltas.
+class BtwDone extends BtwFrame {
+  const BtwDone(this.answer);
+  final String answer;
+}
+
+/// Flat-frame parser for the /btw stream. Null for anything that isn't a
+/// delta/error/done frame (malformed JSON, empty delta, unknown type) —
+/// callers skip those.
+BtwFrame? parseBtwFrame(String data) {
+  final Object? json;
+  try {
+    json = jsonDecode(data);
+  } catch (_) {
+    return null;
+  }
+  if (json is! Map) return null;
+  switch (json['type']) {
+    case 'delta':
+      final delta = json['delta'];
+      return delta is String && delta.isNotEmpty ? BtwDelta(delta) : null;
+    case 'error':
+      final error = json['error'];
+      return BtwError(error is String ? error : '');
+    case 'done':
+      final answer = json['answer'];
+      return BtwDone(answer is String ? answer : '');
+    default:
+      return null;
+  }
+}
