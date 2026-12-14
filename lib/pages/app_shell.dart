@@ -87,12 +87,19 @@ class _AppShellState extends ConsumerState<AppShell>
     value: 0,
   );
 
+  /// App hidden (back-guard hide, Home, recents): stow the drawer so
+  /// reopening shows the page, not the menu (user request 2026-12-14).
+  /// Assigned in initState — a `late final` only touched in dispose()
+  /// would never attach the listener.
+  late final AppLifecycleListener _lifecycle;
+
   _BackStage _backStage = _BackStage.idle;
   DateTime? _lastBackAt;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onHide: _stowDrawer);
     // Provider → controller. Must be idempotent: a drag settle writes
     // the target state back while the controller is already animating
     // toward it — re-issuing animateTo from the current value is safe,
@@ -100,10 +107,17 @@ class _AppShellState extends ConsumerState<AppShell>
     ref.listenManual(shellDrawerProvider, (_, open) {
       _animateDrawerTo(open ? 1.0 : 0.0);
     });
+    // Prime the notify-service flag NOW, not on the back ladder's first
+    // read: the provider builds lazily with the not-yet-loaded default
+    // (false), so the first drawer-open back press in service mode took
+    // the exit branch and flashed the exit toast (user report
+    // 2026-12-14). keepAlive keeps it hydrated process-long.
+    ref.read(notifyServiceModeProvider);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _drawerCtrl.dispose();
     super.dispose();
   }
@@ -112,6 +126,26 @@ class _AppShellState extends ConsumerState<AppShell>
     if (!_drawerCtrl.isAnimating && _drawerCtrl.value == target) return;
     _drawerCtrl.animateTo(target,
         duration: _drawerCtrl.duration, curve: AppMotion.entranceCurve);
+  }
+
+  /// Snap the controller closed with NO animation (idle at t=0). Shared
+  /// by the hide stow and the wide-flip reset — both want the same snap
+  /// core; only the provider write timing differs between the two.
+  void _snapDrawerClosed() => _drawerCtrl
+    ..stop()
+    ..value = 0;
+
+  /// Snap the drawer shut with NO animation: frames don't run while
+  /// hidden, so an animateTo here would still be mid-flight at reopen,
+  /// flashing the drawer over the page. The snap rides in setState —
+  /// the element stays dirty through the hidden gap and the reopen's
+  /// FIRST frame builds at t=0, guaranteeing the page shows (the bare
+  /// controller write doesn't always reach the AnimatedBuilder). The
+  /// controller snaps FIRST — the provider listener's animate then
+  /// sees value == target and no-ops.
+  void _stowDrawer() {
+    setState(() => _snapDrawerClosed());
+    ref.read(shellDrawerProvider.notifier).close();
   }
 
   /// Every open/close path (button, back key, fling, drag settle)
@@ -155,9 +189,7 @@ class _AppShellState extends ConsumerState<AppShell>
     // drawer stuck open. The provider write goes post-frame (dropped
     // mid-build otherwise).
     if (wide && (_drawerCtrl.value != 0 || ref.watch(shellDrawerProvider))) {
-      _drawerCtrl
-        ..stop()
-        ..value = 0;
+      _snapDrawerClosed();
       WidgetsBinding.instance.addPostFrameCallback(
           (_) => ref.read(shellDrawerProvider.notifier).close());
     }

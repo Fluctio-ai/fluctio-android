@@ -41,8 +41,12 @@ class NotifyServiceModeController extends Notifier<bool> {
   }
 
   Future<void> _load() async {
-    final on = await ref.read(notifyServiceControllerProvider).isEnabled();
-    if (on) state = true;
+    try {
+      final on = await ref.read(notifyServiceControllerProvider).isEnabled();
+      if (on) state = true;
+    } catch (_) {
+      // SharedPreferences plugin absent (widget tests): nothing to load.
+    }
   }
 
   /// Returns whether the requested state was applied.
