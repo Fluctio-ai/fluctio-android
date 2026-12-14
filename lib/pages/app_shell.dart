@@ -87,10 +87,12 @@ class _AppShellState extends ConsumerState<AppShell>
     value: 0,
   );
 
-  /// App hidden (back-guard hide, Home, recents): stow the drawer so
-  /// reopening shows the page, not the menu (user request 2026-12-14).
-  /// Assigned in initState — a `late final` only touched in dispose()
-  /// would never attach the listener.
+  /// Foreground→background: stow the drawer at `inactive`, the last phase
+  /// while frames still run, so the page is fully settled BEFORE the app
+  /// hides. Stowing at `hidden` deferred the setState build to resume's
+  /// first frame — the drawer→page flip on every return from background
+  /// (user report 2026-12-14). Assigned in initState — a `late final` only
+  /// touched in dispose() would never attach the listener.
   late final AppLifecycleListener _lifecycle;
 
   _BackStage _backStage = _BackStage.idle;
@@ -99,7 +101,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onHide: _stowDrawer);
+    _lifecycle = AppLifecycleListener(onInactive: _stowDrawer);
     // Provider → controller. Must be idempotent: a drag settle writes
     // the target state back while the controller is already animating
     // toward it — re-issuing animateTo from the current value is safe,
@@ -135,14 +137,14 @@ class _AppShellState extends ConsumerState<AppShell>
     ..stop()
     ..value = 0;
 
-  /// Snap the drawer shut with NO animation: frames don't run while
-  /// hidden, so an animateTo here would still be mid-flight at reopen,
-  /// flashing the drawer over the page. The snap rides in setState —
-  /// the element stays dirty through the hidden gap and the reopen's
-  /// FIRST frame builds at t=0, guaranteeing the page shows (the bare
-  /// controller write doesn't always reach the AnimatedBuilder). The
-  /// controller snaps FIRST — the provider listener's animate then
-  /// sees value == target and no-ops.
+  /// Snap the drawer shut with NO animation, at `inactive` (not `hidden`):
+  /// frames stop while hidden, so a hide-time setState would only build on
+  /// the reopen's FIRST frame — the visible drawer→page flip the user
+  /// reported. At inactive the frame still runs, so the snap settles now
+  /// and resume finds the page already shown. No animation: a running
+  /// animation could otherwise overwrite `value`; the provider close
+  /// rides the same sync block and the listener's animate then no-ops
+  /// (value == target).
   void _stowDrawer() {
     setState(() => _snapDrawerClosed());
     ref.read(shellDrawerProvider.notifier).close();
