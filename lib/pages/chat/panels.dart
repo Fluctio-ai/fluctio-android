@@ -597,17 +597,21 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
     // stays in [_answer] so copy/cache stay lossless, same as the
     // main transcript's entry.text.
     final reply = splitReplyOptions(_answer);
+    final viewInset = MediaQuery.of(context).viewInsets.bottom;
+    // A tall, fixed-height window (~75% of the visible area): the question
+    // and its answer are authored inside it, instead of the sheet starting
+    // small and growing upward as content arrives. Subtract viewInset so
+    // the keyboard never pushes the header off the top of the screen.
+    final sheetHeight =
+        (MediaQuery.of(context).size.height - viewInset) * 0.75;
     return SafeArea(
       child: Padding(
         // The keyboard pushes the sheet up; without this the input row
         // hides under it.
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.7),
+        padding: EdgeInsets.only(bottom: viewInset),
+        child: SizedBox(
+          height: sheetHeight,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
@@ -684,8 +688,10 @@ class _BtwSheetState extends ConsumerState<_BtwSheet> {
                       ),
               ),
               Padding(
+                // Extra bottom breathing room so the input row doesn't
+                // sit flush against the sheet's lower edge.
                 padding: const EdgeInsets.fromLTRB(
-                    AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.md),
+                    AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.xl),
                 child: Row(
                   children: [
                     Expanded(
