@@ -856,129 +856,137 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   Expanded(
                     // Keyed by session: entrance-animation bookkeeping lives
                     // in MessageList's state and must reset on switch.
-                    child: Stack(
-                      children: [
-                        // Tapping anywhere in the transcript drops the
-                        // composer's focus (user feedback 2026-11-21: the
-                        // keyboard otherwise never yields). opaque so blank
-                        // areas hit too; deeper recognizers (links, image
-                        // taps, long-press, scroll drags) still win the
-                        // arena — only an unclaimed tap unfocuses.
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-                          child: _input.text.isEmpty &&
-                                  _pendingImages.isEmpty &&
-                                  !active.turnActive &&
-                                  !active.historyLoading &&
-                                  active.entries.isEmpty
-                              ? const ChatDashboard()
-                              : MessageList(
-                                  key: ValueKey(ref.watch(chatStoreProvider).activeKey),
-                                  state: active,
-                                  jumpSeq: widget.jumpSeq,
-                                  scrollToTop: _scrollToTopSignal,
-                                  onResend:
-                                      rewindSupported && !readOnly ? _armResend : null),
-                        ),
-                        // Bottom-of-transcript fade: confined to the
-                        // transcript viewport (z: transcript < fade) so it
-                        // never paints over the working strip, retry pill,
-                        // or slash palette sitting between the transcript
-                        // and the composer.
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: 32,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    theme.scaffoldBackgroundColor.withValues(alpha: 0),
-                                    theme.scaffoldBackgroundColor,
-                                    theme.scaffoldBackgroundColor,
-                                  ],
-                                  stops: const [0.0, 0.35, 1.0],
-                                ),
+                    //
+                    // Tapping anywhere in the transcript drops the
+                    // composer's focus (user feedback 2026-11-21: the
+                    // keyboard otherwise never yields). opaque so blank
+                    // areas hit too; deeper recognizers (links, image
+                    // taps, long-press, scroll drags) still win the
+                    // arena — only an unclaimed tap unfocuses.
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                      child: _input.text.isEmpty &&
+                              _pendingImages.isEmpty &&
+                              !active.turnActive &&
+                              !active.historyLoading &&
+                              active.entries.isEmpty
+                          ? const ChatDashboard()
+                          : MessageList(
+                              key: ValueKey(ref.watch(chatStoreProvider).activeKey),
+                              state: active,
+                              jumpSeq: widget.jumpSeq,
+                              scrollToTop: _scrollToTopSignal,
+                              onResend:
+                                  rewindSupported && !readOnly ? _armResend : null),
+                    ),
+                  ),
+                  // Bottom chrome stack (z: transcript < fade < front
+                  // column). The 32px fade band keeps its original seat
+                  // straddling the top of this Stack (top: -16); the front
+                  // column paints AFTER it, so the working strip's text
+                  // floats ON the fade (semi-transparent edge just above
+                  // the glyphs, opaque band behind them) instead of being
+                  // covered by it. Idle layout (no working strip) is
+                  // pixel-identical to the pre-strip composer fade.
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        top: -16,
+                        left: 0,
+                        right: 0,
+                        height: 32,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  theme.scaffoldBackgroundColor.withValues(alpha: 0),
+                                  theme.scaffoldBackgroundColor,
+                                  theme.scaffoldBackgroundColor,
+                                ],
+                                stops: const [0.0, 0.35, 1.0],
                               ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  // Upstream retry tier (contract §4 `reconnecting`): a
-                  // quiet line above the composer while the server rides
-                  // out a provider hiccup or 429 backoff. The client-link
-                  // banner above the transcript owns the disconnect case;
-                  // this one only shows while that phase is healthy.
-                  if (active.turnActive &&
-                      active.phase != TurnPhase.reconnecting &&
-                      active.statusHint.isNotEmpty)
-                    _RetryPill(
-                      attempt: active.statusHint,
-                      rateLimited: active.statusReason == 'rate_limit',
-                    )
-                  else if (workingLabel != null)
-                    // Pinned working strip above the composer (web parity):
-                    // stays visible while scrolled up reading older history.
-                    _WorkingStrip(label: workingLabel),
-                  _SlashPalette(
-                    // Hidden while a rewind is armed: a palette pick
-                    // dispatches straight through send(), which would
-                    // append instead of rewinding.
-                    matches: readOnly || _resendTarget != null
-                        ? const []
-                        : matchSlashCommands(_input.text, skills: slashSkills),
-                    enabled: !active.turnActive || _input.text.trim().isNotEmpty,
-                    onPick: (cmd) {
-                      // Skills take a prompt after the name — insert
-                      // `/<name> ` and keep typing (web selectItem,
-                      // chat-screen.tsx:960); built-in commands dispatch
-                      // immediately as before.
-                      if (cmd.isSkill) {
-                        _input.text = '/${cmd.name} ';
-                        _input.selection =
-                            TextSelection.collapsed(offset: _input.text.length);
-                        setState(() {});
-                        return;
-                      }
-                      _input.clear();
-                      setState(() {});
-                      ref.read(chatStoreProvider.notifier).send(cmd.invoke);
-                    },
-                  ),
-                  Composer(
-                        controller: _input,
-                        focusNode: _inputFocus,
-                        state: active,
-                        resendArmed: _resendTarget != null,
-                        onCancelResend: () => setState(() => _resendTarget = null),
-                        pendingImages: _pendingImages,
-                        pendingFiles: _pendingFiles,
-                        chatOnly: chatOnly,
-                        thinkingEnabled: _thinkingEnabled,
-                        readOnly: readOnly,
-                        readOnlyChannel: activeSession?.channel ?? '',
-                        onToggleChatOnly: (on) => _toggleChatOnly(context, on),
-                        onToggleThinking: (on) =>
-                            setState(() => _thinkingEnabled = on),
-                        onChanged: () => setState(() {}),
-                        onPickAttachments: _showAttachMenu,
-                        onRemoveImage: (i) => setState(() => _pendingImages.removeAt(i)),
-                        onRemoveFile: (i) => setState(() => _pendingFiles.removeAt(i)),
-                        onBtw: activeSessionId == null
-                            ? null
-                            : () => showBtwSheet(context,
-                                agentId: selected.id, sessionId: activeSessionId),
-                        onSend: _send,
-                        onSteer: _steer,
-                        onStop: () => ref.read(chatStoreProvider.notifier).stop(),
                       ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _SlashPalette(
+                            // Hidden while a rewind is armed: a palette pick
+                            // dispatches straight through send(), which would
+                            // append instead of rewinding.
+                            matches: readOnly || _resendTarget != null
+                                ? const []
+                                : matchSlashCommands(_input.text, skills: slashSkills),
+                            enabled: !active.turnActive || _input.text.trim().isNotEmpty,
+                            onPick: (cmd) {
+                              // Skills take a prompt after the name — insert
+                              // `/<name> ` and keep typing (web selectItem,
+                              // chat-screen.tsx:960); built-in commands dispatch
+                              // immediately as before.
+                              if (cmd.isSkill) {
+                                _input.text = '/${cmd.name} ';
+                                _input.selection =
+                                    TextSelection.collapsed(offset: _input.text.length);
+                                setState(() {});
+                                return;
+                              }
+                              _input.clear();
+                              setState(() {});
+                              ref.read(chatStoreProvider.notifier).send(cmd.invoke);
+                            },
+                          ),
+                          // Upstream retry tier (contract §4 `reconnecting`):
+                          // a quiet pill above the composer while the server
+                          // rides out a provider hiccup or 429 backoff.
+                          if (active.turnActive &&
+                              active.phase != TurnPhase.reconnecting &&
+                              active.statusHint.isNotEmpty)
+                            _RetryPill(
+                              attempt: active.statusHint,
+                              rateLimited: active.statusReason == 'rate_limit',
+                            )
+                          else if (workingLabel != null)
+                            // Pinned working strip floating on the fade band
+                            // above the composer (web parity).
+                            _WorkingStrip(label: workingLabel),
+                          Composer(
+                            controller: _input,
+                            focusNode: _inputFocus,
+                            state: active,
+                            resendArmed: _resendTarget != null,
+                            onCancelResend: () => setState(() => _resendTarget = null),
+                            pendingImages: _pendingImages,
+                            pendingFiles: _pendingFiles,
+                            chatOnly: chatOnly,
+                            thinkingEnabled: _thinkingEnabled,
+                            readOnly: readOnly,
+                            readOnlyChannel: activeSession?.channel ?? '',
+                            onToggleChatOnly: (on) => _toggleChatOnly(context, on),
+                            onToggleThinking: (on) =>
+                                setState(() => _thinkingEnabled = on),
+                            onChanged: () => setState(() {}),
+                            onPickAttachments: _showAttachMenu,
+                            onRemoveImage: (i) => setState(() => _pendingImages.removeAt(i)),
+                            onRemoveFile: (i) => setState(() => _pendingFiles.removeAt(i)),
+                            onBtw: activeSessionId == null
+                                ? null
+                                : () => showBtwSheet(context,
+                                    agentId: selected.id, sessionId: activeSessionId),
+                            onSend: _send,
+                            onSteer: _steer,
+                            onStop: () => ref.read(chatStoreProvider.notifier).stop(),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ],
                     ),
                   ),
