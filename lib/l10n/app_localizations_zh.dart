@@ -300,6 +300,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatToolCalling => '工具调用';
 
   @override
+  String get chatAgentTyping => '对方正在输入…';
+
+  @override
+  String chatAgentUsingTool(String name) {
+    return '正在调用 $name…';
+  }
+
+  @override
   String get chatToolRunning => '进行中';
 
   @override

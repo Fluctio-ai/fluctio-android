@@ -330,6 +330,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatToolCalling => 'Tool call';
 
   @override
+  String get chatAgentTyping => 'Agent is typing…';
+
+  @override
+  String chatAgentUsingTool(String name) {
+    return 'Using $name…';
+  }
+
+  @override
   String get chatToolRunning => 'running';
 
   @override

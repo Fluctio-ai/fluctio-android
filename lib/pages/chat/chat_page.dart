@@ -30,6 +30,7 @@ import 'chat_dashboard.dart';
 import 'composer.dart';
 import 'message_list.dart';
 import 'panels.dart';
+import 'typing_dots.dart';
 import 'workspace_panel.dart';
 
 /// Attachment source picked in the composer's paperclip sheet.
@@ -749,6 +750,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
         : (sessionTitle == null || sessionTitle.isEmpty ? l.chatNew : sessionTitle);
     final subText =
         '${selected.name}${selected.model.isEmpty ? '' : ' · ${selected.model}'}';
+    // WeChat-style live working status (web workingLabel parity): shown
+    // in the AppBar subtitle whenever a turn is in flight — including
+    // after a refresh / scroll-up / rewind resync restored from
+    // `turnInFlight` — and in the pinned strip above the composer.
+    final runningTool = active?.runningToolName;
+    final workingLabel = active == null || !active.turnActive
+        ? null
+        : active.phase == TurnPhase.reconnecting
+            ? (active.statusReason == 'rate_limit'
+                ? l.chatRateLimited(active.statusHint)
+                : l.chatRetrying(active.statusHint))
+            : runningTool != null
+                ? l.chatAgentUsingTool(runningTool)
+                : l.chatAgentTyping;
     // Tablet landscape (breakpoints.dart): the AppShell mounts the
     // permanent sidebar ABOVE this page (web app-shell parity), so the
     // page only owns its own chrome — modal drawer off, header inline in
@@ -782,9 +797,30 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
                         fontSize: AppType.transcript, fontWeight: FontWeight.w600)),
-                Text(subText,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: AppTheme.chatMetaStyle(theme.colorScheme)),
+                if (workingLabel != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                            color: theme.colorScheme.primary, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: AppSpace.xs),
+                      Flexible(
+                        child: Text(workingLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.chatMetaStyle(theme.colorScheme)
+                                .copyWith(color: theme.colorScheme.primary)),
+                      ),
+                    ],
+                  )
+                else
+                  Text(subText,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: AppTheme.chatMetaStyle(theme.colorScheme)),
               ],
             ),
           ),
@@ -820,29 +856,59 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   Expanded(
                     // Keyed by session: entrance-animation bookkeeping lives
                     // in MessageList's state and must reset on switch.
-                    //
-                    // Tapping anywhere in the transcript drops the
-                    // composer's focus (user feedback 2026-11-21: the
-                    // keyboard otherwise never yields). opaque so blank
-                    // areas hit too; deeper recognizers (links, image
-                    // taps, long-press, scroll drags) still win the
-                    // arena — only an unclaimed tap unfocuses.
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-                      child: _input.text.isEmpty &&
-                              _pendingImages.isEmpty &&
-                              !active.turnActive &&
-                              !active.historyLoading &&
-                              active.entries.isEmpty
-                          ? const ChatDashboard()
-                          : MessageList(
-                              key: ValueKey(ref.watch(chatStoreProvider).activeKey),
-                              state: active,
-                              jumpSeq: widget.jumpSeq,
-                              scrollToTop: _scrollToTopSignal,
-                              onResend:
-                                  rewindSupported && !readOnly ? _armResend : null),
+                    child: Stack(
+                      children: [
+                        // Tapping anywhere in the transcript drops the
+                        // composer's focus (user feedback 2026-11-21: the
+                        // keyboard otherwise never yields). opaque so blank
+                        // areas hit too; deeper recognizers (links, image
+                        // taps, long-press, scroll drags) still win the
+                        // arena — only an unclaimed tap unfocuses.
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                          child: _input.text.isEmpty &&
+                                  _pendingImages.isEmpty &&
+                                  !active.turnActive &&
+                                  !active.historyLoading &&
+                                  active.entries.isEmpty
+                              ? const ChatDashboard()
+                              : MessageList(
+                                  key: ValueKey(ref.watch(chatStoreProvider).activeKey),
+                                  state: active,
+                                  jumpSeq: widget.jumpSeq,
+                                  scrollToTop: _scrollToTopSignal,
+                                  onResend:
+                                      rewindSupported && !readOnly ? _armResend : null),
+                        ),
+                        // Bottom-of-transcript fade: confined to the
+                        // transcript viewport (z: transcript < fade) so it
+                        // never paints over the working strip, retry pill,
+                        // or slash palette sitting between the transcript
+                        // and the composer.
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 32,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    theme.scaffoldBackgroundColor.withValues(alpha: 0),
+                                    theme.scaffoldBackgroundColor,
+                                    theme.scaffoldBackgroundColor,
+                                  ],
+                                  stops: const [0.0, 0.35, 1.0],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   // Upstream retry tier (contract §4 `reconnecting`): a
@@ -856,7 +922,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     _RetryPill(
                       attempt: active.statusHint,
                       rateLimited: active.statusReason == 'rate_limit',
-                    ),
+                    )
+                  else if (workingLabel != null)
+                    // Pinned working strip above the composer (web parity):
+                    // stays visible while scrolled up reading older history.
+                    _WorkingStrip(label: workingLabel),
                   _SlashPalette(
                     // Hidden while a rewind is armed: a palette pick
                     // dispatches straight through send(), which would
@@ -882,46 +952,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       ref.read(chatStoreProvider.notifier).send(cmd.invoke);
                     },
                   ),
-                  // The fade layer sits UNDER the composer card and hugs
-                  // its top edge (z: transcript < fade < card) — user
-                  // feedback: move the whole band down behind the card
-                  // so no gap remains; the card covers the band's last
-                  // few px. Visible part above the card ≈ 32px (card
-                  // margin 8 + transcript 24); only the top ~18% fades,
-                  // the rest is opaque so parked text cannot read
-                  // through. Same band for every session — composing
-                  // and read-only (IM) alike (user feedback: uniform
-                  // fade); the IM case only locks the composer. The
-                  // "thinking…" hint no longer lives here — it moved
-                  // into the composer's tool row (user feedback: every
-                  // layered take in the band read as a bar behind the
-                  // text).
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        top: -16,
-                        left: 0,
-                        right: 0,
-                        height: 32,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  theme.scaffoldBackgroundColor.withValues(alpha: 0),
-                                  theme.scaffoldBackgroundColor,
-                                  theme.scaffoldBackgroundColor,
-                                ],
-                                stops: const [0.0, 0.35, 1.0],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Composer(
+                  Composer(
                         controller: _input,
                         focusNode: _inputFocus,
                         state: active,
@@ -948,8 +979,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         onSteer: _steer,
                         onStop: () => ref.read(chatStoreProvider.notifier).stop(),
                       ),
-                    ],
-                  ),
                 ],
                     ),
                   ),
@@ -1054,6 +1083,39 @@ class _SlashPalette extends StatelessWidget {
             },
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Pinned working indicator above the composer: three drifting surge-cyan
+/// dots + the current activity label. Unlike a bubble inside the reverse
+/// transcript, it never scrolls off-screen when the user reads older
+/// history mid-turn.
+class _WorkingStrip extends StatelessWidget {
+  const _WorkingStrip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.xs),
+      child: Row(
+        children: [
+          TypingDots(size: 5, color: scheme.primary.withValues(alpha: 0.85)),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: scheme.outline),
+            ),
+          ),
+        ],
       ),
     );
   }

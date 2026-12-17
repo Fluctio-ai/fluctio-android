@@ -71,7 +71,7 @@
 - 附件先物化进会话工作区，正文自动追加 `[Attached: /workspace/X]` 面包屑。
 - 助理正文里的 `/workspace/<rel>`（image src 与链接 href）是**沙箱内路径**，不是网关 URL：客户端须重映射为 `/api/agents/<agentId>/files/<workspaceRoot><rel>`（逐段 URL 编码）。`workspaceRoot` = `GET /api/agents/{id}/files` 返回 `scopePrefixes` 的最浅一档（散聊 `sessions/<sid>/`，项目聊天 `projects/<pid>/`——沙箱挂载项目根、cwd 进会话子目录，`localfs.go` scopeDir；重映射出处 web `chat-markdown.tsx:249` urlTransform）。listing 未落地前的兜底猜 `sessions/<sid>/` 与 web 一致。
 - **断连不杀 turn**：agent 跑在 detached ctx（45min 上限），断线重连后用 `GET /api/chat/subscribe?since=<seq>` 补齐。**客户端绝不因网络断开把 UI 置为"已停止"**。
-- 同会话旧在飞 turn 会被 supersede（用户刷新而非停止的场景）。
+- **同会话在飞 turn 不再被新发送取消**（2026-12-17 修正，`handlers.go:steerOrWaitActiveTurn`）：若该会话已有 web 在飞 turn，新的 `/api/chat/stream` 优先把消息（含图片）steer 折叠进当前回合，并在当前 SSE 上继续转发该回合剩余事件直到 `done`；若旧回合已发出 `done` 进入 post-turn（不再接收 steer）或仍在排队等 agent `turnMu`，则等旧回合结束后再启动本回合（排队串行，绝不 `cancelTurn`）。只有显式 `POST /api/chat/stop` 才取消在飞 turn。
 - 每 30s 一条 `: ping` 注释行保活；`X-Accel-Buffering: no`。
 
 **SSE 线协议**：
@@ -111,7 +111,7 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 |---|---|
 | `POST /api/chat` | 同步版本，等回复完返回 `{"reply":"..."}`（调试/降级用） |
 | `POST /api/chat/stop` | **显式停止**在飞 turn。body = chatRequest（只认 `agentId`+`sessionId`）。`200 {"stopped":true}` / `409 {"stopped":false}`（无在飞 turn）（`handlers.go:1261`） |
-| `POST /api/chat/steer` | 向在飞 turn 插话。body = chatRequest（`agentId`+`sessionId`+`message`）。`200 {"buffered":true}` / `409 {"buffered":false}`——客户端收 409 回退为普通发送（`handlers.go:1181`） |
+| `POST /api/chat/steer` | 向在飞 turn 插话。body = chatRequest（`agentId`+`sessionId`+`message`）。`200 {"buffered":true}` / `409 {"buffered":false}`——客户端收 409 回退为普通发送（`handlers.go:1181`）。注意：turn 发出 `done` 进入 post-turn 阶段后（`Session.CloseSteer`）会返回 409，回退走 `/api/chat/stream` 排队为下一回合，不会被吞掉 |
 | `POST /api/chat/btw` | 主 turn 在飞时的**并发只读侧问**（btw）；响应是独立 SSE 流，帧格式与主 chat 流**不同**，见下方专节（`handlers.go:2644`） |
 | `POST /api/chat/team/stream` | 多 agent team 流（P2+） |
 | `GET /api/chat/subscribe?agentId=&sessionId=&since=` | 长连 SSE：重放 `seq>since` + 实时事件 + cron 异步回复（`handlers.go:1538`）。首帧 `: ok`；**`since` 缺省或 `-1` = 全量回放**（`ListSessionEventsSince(-1)` 的 `seq > -1` 匹配一切，`database.go:4699`；server.go 内注释自称 "live only, no replay" 与实现不符，2026-12-12 实测确认——客户端按 seq 去重，无副作用）；query 优先于 `Last-Event-ID` 头；回放后实时段按 `seq<=已发最大seq` 去重；`content_delta` 不转发；30s ping |
@@ -145,7 +145,7 @@ data: {"seq":42,"type":"content_delta","data":{"delta":"增量文本"}}
 | `PATCH /api/chat/sessions/{key}/pin` | 置顶开关，body `{"agentId","pinned":bool}`（agentId 也可走 query）→ `{"ok":true}`（`handlers.go:2112`，owner-only）。纯展示元数据：每轮 SaveSession upsert 不触碰它，`pinned=true` 的会话在列表中置顶 |
 | `POST /api/chat/sessions/fork` | 分叉，body `{"agentId","sourceSessionKey","forkSeq"}` → `{"sessionKey":...}`。`forkSeq` 含端点，按父会话**自身**归档的位置取 `[:forkSeq+1]`（`session.ParentPrefixMessages`，按位置而非 seq 值）；小于 0 钳到 0，所以前缀不可能为空；只继承一代（fork 的归档不含它继承来的前缀，再 fork 会丢掉上现代际）；子会话复制 `project_id`，标题为空 |
 | `POST /api/chat/sessions/{key}/rewind` | **原地撤回到某条消息**（已实现，2026-12-05），语义见下方「rewind 端点」 |
-| `GET /api/chat/history?agentId=&sessionId=&before=&limit=` | 历史消息（`handlers.go:1834`）。`before`=earliestSeq 上翻一页（缺省=最新页）；`limit` 默认 50 上限 200。响应 `{"history":[...],"earliestSeq":n,"hasMore":bool,"latestEventSeq":n?}`。条目（`agent/loop.go:1838`）：user=`{role,content,timestamp,seq,imageUrls?,senderName?...}`；assistant=`{role,content?,toolCalls?:[{id,name,arguments}],metadata?,timestamp,seq}`；tool=`{role,content,name,toolCallId,timestamp,seq,metadata?}`；notice 条目带 `kind`（`turn_aborted_notice`\|`compaction_notice`）无 seq；fork 继承前缀 seq<0 |
+| `GET /api/chat/history?agentId=&sessionId=&before=&limit=` | 历史消息（`handlers.go:handleChatHistory`）。`before`=earliestSeq 上翻一页（缺省=最新页）；`limit` 默认 50 上限 200。响应 `{"history":[...],"earliestSeq":n,"hasMore":bool,"latestEventSeq":n?,"turnInFlight":bool}`（`turnInFlight` 为 2026-12-17 新增：`agent.WebTurnInFlight` 进程级在飞注册表 ∨ 该会话已注册的 web stream，供刷新/重进/撤回重同步后恢复运行态与「对方正在输入」提示）。条目（`agent/loop.go:1838`）：user=`{role,content,timestamp,seq,imageUrls?,senderName?...}`；assistant=`{role,content?,toolCalls?:[{id,name,arguments}],metadata?,timestamp,seq}`；tool=`{role,content,name,toolCallId,timestamp,seq,metadata?}`；notice 条目带 `kind`（`turn_aborted_notice`\|`compaction_notice`）无 seq；fork 继承前缀 seq<0 |
 | `GET /api/chat/todo?agentId=&sessionId=` | 读会话 todo.md → `{"items":[{"text","done","cancelled"?}],"raw"}`；文件缺失=空 items 非错误（`handlers.go:1701`） |
 | `DELETE /api/chat/todo?agentId=&sessionId=` | 用户清除待办（2026-12-05 新增，web 进度面板的 dismiss）：把 todo.md 归档为同日 `todo.<TS>.cancelled.md` 快照后清空 live 文件 → `{"ok":true,"archived":bool}`（`handlers.go:handleChatTodoClear`，路由 `server.go:384`）。幂等：本就缺失/为空 = `archived:false` 的 ok；agent 不存在=404 |
 | `GET /api/chats` | chat 列表（旧，分页 page/pageSize，含跨 agent 视图） |

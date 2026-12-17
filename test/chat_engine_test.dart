@@ -535,4 +535,68 @@ void main() {
           reason: 'the local cut cannot match seq-less entries; the reload heals instead');
     });
   });
+
+  group('server turnInFlight reconciliation + working label', () {
+    test('HistoryPage.fromJson parses turnInFlight (default false)', () {
+      expect(HistoryPage.fromJson(const {'history': []}).turnInFlight, isFalse);
+      expect(HistoryPage.fromJson(const {'history': [], 'turnInFlight': true}).turnInFlight, isTrue);
+    });
+
+    test('reload during a server-side turn keeps the turn active; completion settles to idle', () {
+      final e = ChatEngine();
+      expect(e.phase, TurnPhase.idle);
+      e.loadHistory(
+        const HistoryPage(
+          messages: [HistoryMessage(role: 'user', content: 'long task', seq: 1)],
+          earliestSeq: 1,
+          hasMore: false,
+          turnInFlight: true,
+        ),
+        older: false,
+      );
+      expect(e.phase, TurnPhase.streaming);
+      expect(e.snapshot().turnActive, isTrue);
+
+      e.loadHistory(
+        const HistoryPage(
+          messages: [
+            HistoryMessage(role: 'user', content: 'long task', seq: 1),
+            HistoryMessage(role: 'assistant', content: 'done', seq: 2),
+          ],
+          earliestSeq: 1,
+          hasMore: false,
+          turnInFlight: false,
+        ),
+        older: false,
+      );
+      expect(e.phase, TurnPhase.idle);
+    });
+
+    test('rewind resync while reconnecting does not downgrade the reconnecting phase', () {
+      final e = ChatEngine();
+      e.beginSend('q', const []);
+      e.markReconnecting();
+      e.loadHistory(
+        const HistoryPage(messages: [], earliestSeq: 0, hasMore: false, turnInFlight: true),
+        older: false,
+      );
+      expect(e.phase, TurnPhase.reconnecting);
+    });
+
+    test('runningToolName reports the unanswered tool in the latest run only', () {
+      final e = ChatEngine();
+      expect(e.snapshot().runningToolName, isNull);
+      e.beginSend('q', const []);
+      e.applyFrame(1, {
+        'type': 'tool_call',
+        'data': {'id': 't1', 'name': 'read_file', 'arguments': '{}'},
+      });
+      expect(e.snapshot().runningToolName, 'read_file');
+      e.applyFrame(2, {
+        'type': 'tool_result',
+        'data': {'id': 't1', 'result': 'ok'},
+      });
+      expect(e.snapshot().runningToolName, isNull);
+    });
+  });
 }

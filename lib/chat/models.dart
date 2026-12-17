@@ -271,19 +271,22 @@ String attachmentBreadcrumb(List<PendingAttachment> attachments) =>
     [for (final a in attachments) '[Attached: /workspace/${a.name}]'].join('\n');
 
 /// `GET /api/chat/history` page: `{history, earliestSeq, hasMore,
-/// latestEventSeq?}` — latestEventSeq is the resume cursor for subscribe.
+/// latestEventSeq?, turnInFlight?}` — latestEventSeq is the resume cursor
+/// for subscribe; turnInFlight reports a server-side turn still running.
 class HistoryPage {
   const HistoryPage({
     required this.messages,
     required this.earliestSeq,
     required this.hasMore,
     this.latestSeq,
+    this.turnInFlight = false,
   });
 
   final List<HistoryMessage> messages;
   final int earliestSeq;
   final bool hasMore;
   final int? latestSeq;
+  final bool turnInFlight;
 
   factory HistoryPage.fromJson(Map<String, dynamic> json) {
     final raw = json['history'];
@@ -298,6 +301,7 @@ class HistoryPage {
       earliestSeq: (json['earliestSeq'] as num?)?.toInt() ?? 0,
       hasMore: json['hasMore'] as bool? ?? false,
       latestSeq: (json['latestEventSeq'] as num?)?.toInt(),
+      turnInFlight: json['turnInFlight'] as bool? ?? false,
     );
   }
 }

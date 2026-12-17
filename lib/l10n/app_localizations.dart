@@ -644,6 +644,18 @@ abstract class AppLocalizations {
   /// **'工具调用'**
   String get chatToolCalling;
 
+  /// No description provided for @chatAgentTyping.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方正在输入…'**
+  String get chatAgentTyping;
+
+  /// No description provided for @chatAgentUsingTool.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在调用 {name}…'**
+  String chatAgentUsingTool(String name);
+
   /// No description provided for @chatToolRunning.
   ///
   /// In zh, this message translates to:

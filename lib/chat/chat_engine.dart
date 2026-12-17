@@ -220,6 +220,18 @@ class ChatUiState {
 
   bool get turnActive => phase != TurnPhase.idle;
 
+  /// Name of the tool in the latest run still awaiting its result, or
+  /// null when the model is thinking / streaming text. Drives the chat
+  /// header's "Using `<tool>`…" status line (web workingLabel parity).
+  String? get runningToolName {
+    for (var i = entries.length - 1; i >= 0; i--) {
+      final e = entries[i];
+      if (e is UserEntry && !e.pendingSteer) return null;
+      if (e is ToolEntry) return e.result == null ? e.name : null;
+    }
+    return null;
+  }
+
   /// Show the "thinking" indicator while the turn runs but no streaming
   /// bubble is on screen yet.
   bool get awaitingFirstDelta =>
@@ -506,9 +518,21 @@ class ChatEngine {
         ..clear()
         ..addAll(batch);
       _clearStreamState();
-      _phase = TurnPhase.idle;
-      _statusHint = '';
-      _statusReason = '';
+      // Reconcile with server truth rather than unconditionally dropping
+      // to idle: a refresh / rewind resync / pull-for-latest while the
+      // server still has a turn running must keep the working phase (Stop
+      // button + typing status) instead of flipping back to an idle Send.
+      // A local `sending` phase (POST dispatched, no frame yet) also wins
+      // over a history read that raced ahead of the POST.
+      if (page.turnInFlight) {
+        if (_phase == TurnPhase.idle || _phase == TurnPhase.stopping) {
+          _phase = TurnPhase.streaming;
+        }
+      } else if (_phase != TurnPhase.sending) {
+        _phase = TurnPhase.idle;
+        _statusHint = '';
+        _statusReason = '';
+      }
     }
     _historyLoading = false;
     _hasMore = page.hasMore;
