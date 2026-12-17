@@ -50,6 +50,27 @@ String formatWorkspaceSize(int bytes) => bytes < 1024
         ? '${(bytes / 1024).toStringAsFixed(1)}KB'
         : '${(bytes / 1024 / 1024).toStringAsFixed(1)}MB';
 
+/// Streams one workspace file into the shared temp dir for share-out /
+/// local download — the ONE staging path behind the files-surface rows
+/// and the chat link long-press menu; big media never round-trips through
+/// memory. [path] is the full server-sourced workspace path; [fileName]
+/// only names the staged copy.
+Future<File> stageWorkspaceFile(
+  WidgetRef ref, {
+  required String agentId,
+  required String path,
+  required String fileName,
+  String? sessionId,
+}) async {
+  final repo = ref.read(agentFilesRepoProvider);
+  final safeName = fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+  final dir = Directory('${(await getTemporaryDirectory()).path}/share');
+  await dir.create(recursive: true);
+  final target = File('${dir.path}/$safeName');
+  await repo.downloadTo(agentId, path, target.path, sessionId: sessionId);
+  return target;
+}
+
 /// Shared workspace file tree: expansion state, folder/file rows, and the
 /// per-file actions (open via [onOpen], delete, share-out, download) with
 /// the in-surface notice strip. Used by the phone bottom sheet and the
@@ -144,15 +165,11 @@ class _WorkspaceFilesViewState extends ConsumerState<WorkspaceFilesView> {
   /// Shared by share-out and local download — big media never round-trips
   /// through memory. [AgentFile.path] is server-sourced from the listing,
   /// so it downloads as-is (same as delete).
-  Future<File> _stage(AgentFile f) async {
-    final repo = ref.read(agentFilesRepoProvider);
-    final safeName = f.name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
-    final dir = Directory('${(await getTemporaryDirectory()).path}/share');
-    await dir.create(recursive: true);
-    final target = File('${dir.path}/$safeName');
-    await repo.downloadTo(widget.agentId, f.path, target.path, sessionId: widget.sessionId);
-    return target;
-  }
+  Future<File> _stage(AgentFile f) => stageWorkspaceFile(ref,
+      agentId: widget.agentId,
+      path: f.path,
+      sessionId: widget.sessionId,
+      fileName: f.name);
 
   /// Share-out: stage the file, then hand it to the system share sheet.
   /// A gateway link would be useless outside the app (cookie auth), so

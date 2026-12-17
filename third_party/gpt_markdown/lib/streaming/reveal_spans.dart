@@ -265,6 +265,7 @@ void _walk({
         url: span.url,
         linkStyle: span.linkStyle,
         onTap: span.onTap,
+        onLongPress: span.onLongPress,
         hoverStyle: span.hoverStyle,
         style: span.style,
         mouseCursor: span.mouseCursor,
@@ -272,6 +273,7 @@ void _walk({
       TappableTextSpan() => TappableTextSpan.wrapping(
         children: pieces,
         onTap: span.onTap,
+        onLongPress: span.onLongPress,
         hoverStyle: span.hoverStyle,
         style: span.style,
         mouseCursor: span.mouseCursor,

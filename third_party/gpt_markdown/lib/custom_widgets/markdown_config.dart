@@ -307,6 +307,7 @@ final class LinkBuildDetails extends InlineBuildDetails {
     this.labelSpans = const <InlineSpan>[],
     this.isAutolink = false,
     this.onTap,
+    this.onLongPress,
   });
 
   /// The link target, verbatim from the document — `/docs/a`,
@@ -347,6 +348,10 @@ final class LinkBuildDetails extends InlineBuildDetails {
   /// for you — rather than calling `onLinkTap` yourself, so the arguments stay
   /// right when they change.
   final VoidCallback? onTap;
+
+  /// Invokes [GptMarkdownConfig.onLinkLongPress] for this link, or null
+  /// when no handler is set. Same contract as [onTap].
+  final VoidCallback? onLongPress;
 
   /// [style] recoloured with [LinkStyle.hoverColor], for
   /// [TappableTextSpan.hoverStyle].
@@ -544,6 +549,7 @@ class GptMarkdownConfig {
     this.style,
     this.textDirection = TextDirection.ltr,
     this.onLinkTap,
+    this.onLinkLongPress,
     this.textAlign,
     this.textScaler,
     this.latexWorkaround,
@@ -623,6 +629,9 @@ class GptMarkdownConfig {
 
   /// The callback function to handle link clicks.
   final void Function(String url, String title)? onLinkTap;
+
+  /// The callback to handle a long press on a link (context menus).
+  final void Function(String url, String title)? onLinkLongPress;
 
   /// The LaTeX workaround.
   final String Function(String tex)? latexWorkaround;
@@ -783,6 +792,7 @@ class GptMarkdownConfig {
     TextStyle? style,
     TextDirection? textDirection,
     final void Function(String url, String title)? onLinkTap,
+    final void Function(String url, String title)? onLinkLongPress,
     final TextAlign? textAlign,
     final TextScaler? textScaler,
     final String Function(String tex)? latexWorkaround,
@@ -830,6 +840,7 @@ class GptMarkdownConfig {
       style: style ?? this.style,
       textDirection: textDirection ?? this.textDirection,
       onLinkTap: onLinkTap ?? this.onLinkTap,
+      onLinkLongPress: onLinkLongPress ?? this.onLinkLongPress,
       textAlign: textAlign ?? this.textAlign,
       textScaler: textScaler ?? this.textScaler,
       latexWorkaround: latexWorkaround ?? this.latexWorkaround,

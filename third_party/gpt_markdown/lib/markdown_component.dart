@@ -1372,6 +1372,9 @@ InlineSpan buildLinkSpan(
 
   final onLinkTap = config.onLinkTap;
   final onTap = onLinkTap == null ? null : () => onLinkTap(url, label);
+  final onLinkLongPress = config.onLinkLongPress;
+  final onLongPress =
+      onLinkLongPress == null ? null : () => onLinkLongPress(url, label);
 
   final builder = config.inlineLinkBuilder;
   if (builder != null) {
@@ -1385,6 +1388,7 @@ InlineSpan buildLinkSpan(
       linkStyle: resolvedLinkStyle,
       isAutolink: !parseLabel,
       onTap: onTap,
+      onLongPress: onLongPress,
     );
     final span = builder(details);
     assert(
@@ -1446,6 +1450,7 @@ InlineSpan buildLinkSpan(
     style: linkTextStyle,
     hoverStyle: TextStyle(color: hoverColor, decorationColor: hoverColor),
     onTap: onTap,
+    onLongPress: onLongPress,
   );
 }
 

@@ -198,11 +198,14 @@ String normalizeMarkdownBlocks(String md) {
 GptMarkdownConfig markdownConfig(
   BuildContext context, {
   void Function(String href)? onTapLink,
+  void Function(String href)? onLongPressLink,
   ImageBuilder? imageBuilder,
   TextStyle Function(TextStyle body)? styleOverlay,
 }) =>
     GptMarkdownConfig(
       onLinkTap: onTapLink == null ? null : (url, _) => onTapLink(url),
+      onLinkLongPress:
+          onLongPressLink == null ? null : (url, _) => onLongPressLink(url),
       imageBuilder: imageBuilder,
       latexWorkaround: _normalizeTex,
       blockComponents: markdownBlockComponents,
@@ -235,6 +238,7 @@ Widget _gptBody(GptMarkdownConfig config, String data) =>
       // `$...$` inline, `$$ ... $$` block (KaTeX style).
       useDollarSignsForLatex: true,
       onLinkTap: config.onLinkTap,
+      onLinkLongPress: config.onLinkLongPress,
       imageBuilder: config.imageBuilder,
       latexWorkaround: config.latexWorkaround,
       blockComponents: config.blockComponents,
@@ -252,6 +256,7 @@ Widget transcriptMarkdown(
   BuildContext context,
   String data, {
   void Function(String href)? onTapLink,
+  void Function(String href)? onLongPressLink,
   ImageBuilder? imageBuilder,
   TextStyle Function(TextStyle body)? styleOverlay,
 }) =>
@@ -259,7 +264,10 @@ Widget transcriptMarkdown(
       gptThemeData: _whisperHeadingTheme(context),
       child: _gptBody(
           markdownConfig(context,
-              onTapLink: onTapLink, imageBuilder: imageBuilder, styleOverlay: styleOverlay),
+              onTapLink: onTapLink,
+              onLongPressLink: onLongPressLink,
+              imageBuilder: imageBuilder,
+              styleOverlay: styleOverlay),
           data),
     );
 
@@ -322,6 +330,7 @@ Widget sliverMarkdown(
   BuildContext context,
   String data, {
   void Function(String href)? onTapLink,
+  void Function(String href)? onLongPressLink,
   ImageBuilder? imageBuilder,
 }) =>
     GptMarkdownTheme(
@@ -329,7 +338,9 @@ Widget sliverMarkdown(
       child: SliverGptMarkdown(
         normalizeMarkdownBlocks(data),
         config: markdownConfig(context,
-            onTapLink: onTapLink, imageBuilder: imageBuilder),
+            onTapLink: onTapLink,
+            onLongPressLink: onLongPressLink,
+            imageBuilder: imageBuilder),
         useDollarSignsForLatex: true,
       ),
     );

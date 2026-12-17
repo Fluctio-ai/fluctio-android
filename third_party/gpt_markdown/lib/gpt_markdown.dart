@@ -108,6 +108,7 @@ class GptMarkdown extends StatelessWidget {
     this.imageBuilder,
     this.textScaler,
     this.onLinkTap,
+    this.onLinkLongPress,
     this.latexBuilder,
     this.codeBuilder,
     this.inlineSourceTagBuilder,
@@ -179,6 +180,9 @@ class GptMarkdown extends StatelessWidget {
 
   /// The callback function to handle link clicks.
   final void Function(String url, String title)? onLinkTap;
+
+  /// The callback to handle a long press on a link (context menus).
+  final void Function(String url, String title)? onLinkLongPress;
 
   /// The LaTeX workaround.
   final String Function(String tex)? latexWorkaround;
@@ -624,6 +628,7 @@ class GptMarkdown extends StatelessWidget {
       textDirection: textDirection,
       style: style,
       onLinkTap: onLinkTap,
+      onLinkLongPress: onLinkLongPress,
       textAlign: textAlign,
       textScaler: textScaler,
       followLinkColor: followLinkColor,

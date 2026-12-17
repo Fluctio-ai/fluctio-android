@@ -53,6 +53,7 @@ class TappableTextSpan extends TextSpan {
   const TappableTextSpan({
     required String super.text,
     this.onTap,
+    this.onLongPress,
     this.hoverStyle,
     super.style,
     super.recognizer,
@@ -72,6 +73,7 @@ class TappableTextSpan extends TextSpan {
   const TappableTextSpan.wrapping({
     required List<InlineSpan> super.children,
     this.onTap,
+    this.onLongPress,
     this.hoverStyle,
     super.style,
     super.mouseCursor,
@@ -79,6 +81,9 @@ class TappableTextSpan extends TextSpan {
 
   /// Run when this span is tapped. Null makes the span inert.
   final VoidCallback? onTap;
+
+  /// Run when this span is long-pressed (context menus). Null = inert.
+  final VoidCallback? onLongPress;
 
   /// Merged over [TextSpan.style] — and over every descendant's — while the
   /// pointer is inside this span.
@@ -101,6 +106,7 @@ class LinkTextSpan extends TappableTextSpan {
     required this.url,
     required this.linkStyle,
     super.onTap,
+    super.onLongPress,
     super.hoverStyle,
     super.style,
     super.recognizer,
@@ -114,6 +120,7 @@ class LinkTextSpan extends TappableTextSpan {
     required this.url,
     required this.linkStyle,
     super.onTap,
+    super.onLongPress,
     super.hoverStyle,
     super.style,
     super.mouseCursor,
@@ -127,8 +134,8 @@ class LinkTextSpan extends TappableTextSpan {
   final LinkStyle linkStyle;
 }
 
-/// A resolved tap target: a range of the paragraph's plain text, and what to
-/// run when it is hit.
+/// A resolved tap target: a range of the paragraph's plain text, and what
+/// to run when it is hit (or long-pressed).
 @immutable
 class InlineTapRun {
   /// Creates a tap run.
@@ -136,6 +143,7 @@ class InlineTapRun {
     required this.start,
     required this.end,
     this.onTap,
+    this.onLongPress,
     this.hoverStyle,
   });
 
@@ -148,6 +156,9 @@ class InlineTapRun {
   /// Run on tap.
   final VoidCallback? onTap;
 
+  /// Run on long press (context menus).
+  final VoidCallback? onLongPress;
+
   /// Applied while the pointer is inside the run.
   final TextStyle? hoverStyle;
 
@@ -158,10 +169,12 @@ class InlineTapRun {
           other.start == start &&
           other.end == end &&
           other.onTap == onTap &&
+          other.onLongPress == onLongPress &&
           other.hoverStyle == hoverStyle;
 
   @override
-  int get hashCode => Object.hash(start, end, onTap, hoverStyle);
+  int get hashCode =>
+      Object.hash(start, end, onTap, onLongPress, hoverStyle);
 }
 
 /// Every [TappableTextSpan] in [root], as plain-text ranges.
@@ -193,6 +206,7 @@ List<InlineTapRun> collectInlineTapRuns(InlineSpan root) {
             start: start,
             end: offset,
             onTap: span.onTap,
+            onLongPress: span.onLongPress,
             hoverStyle: span.hoverStyle,
           ),
         );
@@ -277,7 +291,7 @@ mixin InlineTapTargets on RenderParagraph {
       // A run with nothing to run is not a tap target. Treating it as one lets
       // an inert TappableTextSpan nested in a link silently kill the link over
       // its own text — innermost wins, and the innermost does nothing.
-      if (requireHandler && run.onTap == null) {
+      if (requireHandler && run.onTap == null && run.onLongPress == null) {
         continue;
       }
       final boxes = getBoxesForSelection(
@@ -322,6 +336,21 @@ mixin InlineTapTargets on RenderParagraph {
             ..onTapCancel = () => _resolved.add(tap);
           _live.add(tap);
           tap.addPointer(event);
+        }
+        // Both recognizers join the arena on the same pointer: the tap wins
+        // a quick release, the long press wins a held one — the standard
+        // Flutter link pairing.
+        final onLongPress = run.onLongPress;
+        if (onLongPress != null) {
+          final longPress = LongPressGestureRecognizer();
+          longPress
+            ..onLongPress = () {
+              _resolved.add(longPress);
+              onLongPress();
+            }
+            ..onLongPressCancel = () => _resolved.add(longPress);
+          _live.add(longPress);
+          longPress.addPointer(event);
         }
         if (onTap != null) {
           return;

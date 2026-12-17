@@ -953,6 +953,12 @@ class _AssistantBubble extends ConsumerWidget {
                     // natively; everything else goes to the browser.
                     openChatLink(context, ref, href);
                   },
+                  onLongPressLink: (href) {
+                    // Long-press on a file link: the files-surface row
+                    // menu (share out / share as link / download) — every
+                    // file type, previewable or not.
+                    showChatFileLinkActions(context, ref, href);
+                  },
                   imageBuilder: (context, url, width, height) => _MarkdownImage(
                     url: url,
                     width: width,

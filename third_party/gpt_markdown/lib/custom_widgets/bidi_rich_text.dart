@@ -616,6 +616,7 @@ class _BidiTextState extends State<BidiText> {
               url: span.url,
               linkStyle: span.linkStyle,
               onTap: span.onTap,
+              onLongPress: span.onLongPress,
               hoverStyle: span.hoverStyle,
               style: style,
               recognizer: recognizer,
@@ -627,6 +628,7 @@ class _BidiTextState extends State<BidiText> {
               url: span.url,
               linkStyle: span.linkStyle,
               onTap: span.onTap,
+              onLongPress: span.onLongPress,
               hoverStyle: span.hoverStyle,
               style: style,
               mouseCursor: cursor,
@@ -637,6 +639,7 @@ class _BidiTextState extends State<BidiText> {
           ? TappableTextSpan(
               text: text,
               onTap: span.onTap,
+              onLongPress: span.onLongPress,
               hoverStyle: span.hoverStyle,
               style: style,
               recognizer: recognizer,
@@ -646,6 +649,7 @@ class _BidiTextState extends State<BidiText> {
           : TappableTextSpan.wrapping(
               children: children ?? const <InlineSpan>[],
               onTap: span.onTap,
+              onLongPress: span.onLongPress,
               hoverStyle: span.hoverStyle,
               style: style,
               mouseCursor: cursor,
