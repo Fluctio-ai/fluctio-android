@@ -203,6 +203,7 @@ class HistoryMessage {
     this.timestamp = 0,
     this.imageUrls = const [],
     this.senderName,
+    this.senderChannel,
     this.toolCalls = const [],
     this.name = '',
     this.toolCallId = '',
@@ -215,6 +216,10 @@ class HistoryMessage {
   final int timestamp;
   final List<String> imageUrls;
   final String? senderName;
+
+  /// Originating IM channel of a third-party user message; present only
+  /// when senderName is set (agent/loop.go:2238).
+  final String? senderChannel;
   final List<ToolCallData> toolCalls;
   final String name;
   final String toolCallId;
@@ -235,6 +240,7 @@ class HistoryMessage {
       timestamp: (json['timestamp'] as num?)?.toInt() ?? 0,
       imageUrls: (json['imageUrls'] as List?)?.whereType<String>().toList() ?? const [],
       senderName: json['senderName'] as String?,
+      senderChannel: json['senderChannel'] as String?,
       toolCalls: calls,
       name: json['name'] as String? ?? '',
       toolCallId: json['toolCallId'] as String? ?? '',

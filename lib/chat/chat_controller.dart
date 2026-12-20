@@ -1237,7 +1237,13 @@ class ChatStoreController extends Notifier<ChatStore> {
       for (final e in engine.entries) {
         if (e is UserEntry) {
           messages.add(CachedMessage(
-              role: 'user', kind: '', content: e.text, imageUrls: e.imageUrls, attachments: e.attachments, ts: e.ts));
+              role: 'user',
+              kind: '',
+              content: e.text,
+              imageUrls: e.imageUrls,
+              attachments: e.attachments,
+              senderChannel: e.senderChannel,
+              ts: e.ts));
         } else if (e is AssistantEntry) {
           messages.add(CachedMessage(role: 'assistant', kind: '', content: e.text, imageUrls: const [], ts: e.ts));
         } else if (e is NoticeEntry) {

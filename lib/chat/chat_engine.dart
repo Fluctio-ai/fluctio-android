@@ -32,6 +32,7 @@ class UserEntry extends UiEntry {
     required this.text,
     this.imageUrls = const [],
     this.attachments = const [],
+    this.senderChannel,
     this.pendingSteer = false,
     this.failed = false,
     this.ts = 0,
@@ -44,6 +45,10 @@ class UserEntry extends UiEntry {
   /// Non-image workspace files sent with this turn (the wire history
   /// never carries them back — web parity, only imageUrls resurface).
   final List<PendingAttachment> attachments;
+
+  /// IM channel a history user message came from (group-chat senders —
+  /// null on the owner's own app/web sends).
+  final String? senderChannel;
   final bool pendingSteer;
   final bool failed;
 
@@ -64,6 +69,7 @@ class UserEntry extends UiEntry {
         text: text ?? this.text,
         imageUrls: imageUrls ?? this.imageUrls,
         attachments: attachments ?? this.attachments,
+        senderChannel: senderChannel,
         pendingSteer: pendingSteer ?? this.pendingSteer,
         failed: failed ?? this.failed,
         ts: ts ?? this.ts,
@@ -569,7 +575,12 @@ class ChatEngine {
         ));
       } else if (m.role == 'user') {
         _entries.add(UserEntry(
-            key: _key('u'), text: m.content, imageUrls: m.imageUrls, attachments: m.attachments, ts: m.ts));
+            key: _key('u'),
+            text: m.content,
+            imageUrls: m.imageUrls,
+            attachments: m.attachments,
+            senderChannel: m.senderChannel,
+            ts: m.ts));
       } else if (m.role == 'assistant') {
         _entries.add(AssistantEntry(key: _key('a'), text: m.content, ts: m.ts));
       }
@@ -591,7 +602,13 @@ class ChatEngine {
     switch (m.role) {
       case 'user':
         if (m.content.isEmpty && m.imageUrls.isEmpty) return;
-        batch.add(UserEntry(key: _key('u'), text: m.content, imageUrls: m.imageUrls, ts: m.timestamp, seq: m.seq));
+        batch.add(UserEntry(
+            key: _key('u'),
+            text: m.content,
+            imageUrls: m.imageUrls,
+            senderChannel: m.senderChannel,
+            ts: m.timestamp,
+            seq: m.seq));
       case 'assistant':
         if (m.content.isNotEmpty) {
           batch.add(AssistantEntry(key: _key('a'), text: m.content, ts: m.timestamp, seq: m.seq));

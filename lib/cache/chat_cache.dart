@@ -22,7 +22,7 @@ class ChatCache {
     final dir = await getDatabasesPath();
     final db = await openDatabase(
       p.join(dir, 'fluctio_cache.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE cached_sessions (
@@ -47,6 +47,7 @@ class ChatCache {
             content TEXT NOT NULL DEFAULT '',
             image_urls TEXT NOT NULL DEFAULT '[]',
             attachments TEXT NOT NULL DEFAULT '[]',
+            sender_channel TEXT,
             ts INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (agent_id, session_id, idx)
           )
@@ -71,6 +72,11 @@ class ChatCache {
         if (from < 4) {
           await db.execute(
               'ALTER TABLE cached_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+        }
+        // v5: IM origin of third-party user messages (shared-identity
+        // sessions) — keeps the channel badge on offline cache replays.
+        if (from < 5) {
+          await db.execute('ALTER TABLE cached_messages ADD COLUMN sender_channel TEXT');
         }
       },
     );
@@ -141,6 +147,7 @@ class ChatCache {
             for (final a in m.attachments)
               if (a.name.isNotEmpty) {'name': a.name},
           ]),
+          'sender_channel': m.senderChannel,
           'ts': m.ts,
         });
       }
@@ -166,6 +173,7 @@ class ChatCache {
                     const <Map>[])
               PendingAttachment.fromJson(Map<String, dynamic>.from(a)),
           ],
+          senderChannel: r['sender_channel'] as String?,
           ts: r['ts'] as int,
         ),
     ];
@@ -199,6 +207,7 @@ class CachedMessage {
     required this.content,
     required this.imageUrls,
     this.attachments = const [],
+    this.senderChannel,
     required this.ts,
   });
 
@@ -212,5 +221,8 @@ class CachedMessage {
   /// Names only on cache reads (bytes never enter the row — see v3
   /// migration note); full data URLs on live writes.
   final List<PendingAttachment> attachments;
+
+  /// IM origin of third-party user messages (user role only).
+  final String? senderChannel;
   final int ts;
 }

@@ -402,6 +402,38 @@ void main() {
       expect(state.lastSeq, 30);
     });
 
+    test('HistoryMessage.fromJson parses sender metadata', () {
+      final m = HistoryMessage.fromJson(const {
+        'role': 'user',
+        'content': 'hi',
+        'seq': 7,
+        'senderName': 'idoubi',
+        'senderChannel': 'wechat',
+      });
+      expect(m.senderName, 'idoubi');
+      expect(m.senderChannel, 'wechat');
+      // Own sends carry no sender block at all.
+      expect(HistoryMessage.fromJson(const {'role': 'user', 'content': 'own'}).senderChannel, isNull);
+    });
+
+    test('user entries carry their IM sender channel through to the badge', () {
+      final e = ChatEngine();
+      e.loadHistory(
+        HistoryPage(
+          earliestSeq: 1,
+          hasMore: false,
+          messages: const [
+            HistoryMessage(role: 'user', content: 'from wechat group', seq: 1, senderChannel: 'wechat'),
+            HistoryMessage(role: 'user', content: 'own send', seq: 2),
+          ],
+        ),
+        older: false,
+      );
+      final users = e.snapshot().entries.whereType<UserEntry>().toList();
+      expect(users[0].senderChannel, 'wechat');
+      expect(users[1].senderChannel, isNull);
+    });
+
     test('nameless toolCalls in history are skipped (dirty-row defense)', () {
       final e = ChatEngine();
       e.loadHistory(

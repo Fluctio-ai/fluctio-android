@@ -9,6 +9,7 @@ import '../../auth/auth_controller.dart';
 import '../../chat/chat_controller.dart';
 import '../../chat/chat_engine.dart';
 import '../../chat/markdown.dart';
+import '../../chat/models.dart';
 import '../../chat/produced_files.dart';
 import '../../chat/reply_options.dart';
 import '../../l10n/app_localizations.dart';
@@ -724,6 +725,9 @@ class _UserBubble extends ConsumerWidget {
     // Rhythm breathes with the font tier (WeChat parity) — see
     // fontLayoutScale.
     final f = fontLayoutScale(context);
+    // Hoisted so the badge below promotes instead of force-unwrapping
+    // the widget getter three times (flow analysis never promotes fields).
+    final channel = entry.senderChannel;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 4 * f),
       child: Align(
@@ -821,6 +825,22 @@ class _UserBubble extends ConsumerWidget {
                         // pinned at 1.7 here while assistant text ran 1.5).
                         style: AppTheme.readerBody(context,
                             color: scheme.onPrimaryContainer)),
+                  // Channel badge on IM-sourced user bubbles (shared
+                  // identity converges IM + web into one session — web
+                  // parity, chat-screen.tsx:182: mt-1 right-aligned
+                  // text-2xs muted label). Only third-party history
+                  // entries carry a channel; own sends stay bare.
+                  if (channel != null && channel.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        channelLabel(channel),
+                        style: TextStyle(
+                          fontSize: AppType.chatMeta,
+                          color: scheme.onPrimaryContainer
+                              .withValues(alpha: 0.7)),
+                      ),
+                    ),
                   // Awaiting the server's steer echo — dots only: the old
                   // "Thinking…" caption inside the bubble read as text
                   // the user had sent (user report); the wire never
