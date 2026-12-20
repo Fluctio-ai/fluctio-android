@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:fluctio_android/chat/chat_controller.dart';
 import 'package:fluctio_android/chat/chat_engine.dart';
@@ -57,11 +58,18 @@ void main() {
         home: const AppShell(path: '/', child: ChatPage()),
       ),
     ));
-    await tester.pumpAndSettle();
+    // Bounded pumps, never pumpAndSettle: the no-hint streaming and
+    // reconnecting states render _WorkingStrip, whose TypingDots loop
+    // forever (chat_page.dart:948 picks the static _RetryPill only when
+    // a statusHint exists). 400ms covers the 160ms entrance family.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
   }
 
   // A streaming last entry keeps the composer out of its waiting state —
-  // no TypingDots loop, so pumpAndSettle can rest.
+  // but the pinned _WorkingStrip (TypingDots) still loops, hence the
+  // bounded pumps in pumpChat.
   const live = [
     UserEntry(key: 'u1', text: 'q'),
     AssistantEntry(key: 'a1', text: 'partial', streaming: true),
@@ -108,6 +116,10 @@ void main() {
           statusReason: 'rate_limit',
         ));
     expect(find.text('重连中 · 3'), findsOneWidget);
-    expect(find.textContaining('模型被限流'), findsNothing);
+    // No pill: the retry wording may still ride the AppBar subtitle and
+    // the pinned working strip (chat_page.dart:760 workingLabel) — that
+    // is product behavior — so key the absence on the pill's own chrome:
+    // the timer icon only exists inside _RetryPill.
+    expect(find.byIcon(LucideIcons.timer), findsNothing);
   });
 }
