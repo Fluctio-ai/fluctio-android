@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,7 @@ import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../kb/shelved_actions.dart';
 import '../../l10n/app_localizations.dart';
+import '../../notify/notify_service_controller.dart';
 import '../../settings/settings_repo.dart';
 import '../../theme/tokens.dart';
 import '../../ui/row_meta.dart';
@@ -47,6 +50,77 @@ final _cronJobsProvider =
   return jobs.where((j) => j['enabled'] == true).toList();
 });
 
+/// Force every pane's fetch plus the drawer's session and project lists
+/// past the cache window. Errors are swallowed per fetch — a failed pane
+/// keeps its cached rows (the panes' error states surface persistent
+/// offline, not a transient refresh failure). Shared by pull-to-refresh
+/// and the background warmer so there is one refresh set to maintain.
+Future<void> refreshDashboardData(ProviderContainer c, String agentId) async {
+  Future<void> quiet(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
+  await Future.wait([
+    quiet(c.refresh(diaryShelvedProvider(agentId).future)),
+    quiet(c.refresh(_cardStatsProvider(agentId).future)),
+    quiet(c.refresh(_dueCardsProvider(agentId).future)),
+    quiet(c.refresh(kbTodosProvider(agentId).future)),
+    quiet(c.refresh(_cronJobsProvider(agentId).future)),
+    quiet(c.read(sessionsProvider.notifier).reload(keep: true)),
+    quiet(c.refresh(projectsProvider(agentId).future)),
+  ]);
+}
+
+/// How often the warmer re-fetches while backgrounded. Must stay below
+/// [cacheTtl] (5min) with a scheduling margin so the cached panes never
+/// age out mid-background and force a skeleton on resume.
+const _warmInterval = Duration(minutes: 4);
+
+/// Root-lifetime service: warms the fresh-chat board's providers while the
+/// app is backgrounded, so a resume lands on cached panes instead of
+/// skeletons. Only active while the opt-in "keep background connection"
+/// foreground service is on — that is the mode where the process is
+/// deliberately kept alive to make the background refresh worthwhile.
+final dashboardWarmProvider = Provider<DashboardWarmer>((ref) {
+  final w = DashboardWarmer(ref);
+  ref.onDispose(w.dispose);
+  return w;
+});
+
+class DashboardWarmer {
+  DashboardWarmer(this._ref) {
+    _lifecycle = AppLifecycleListener(
+      onPause: _enterBackground,
+      onResume: _leaveBackground,
+    );
+  }
+
+  final Ref _ref;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+
+  void _enterBackground() {
+    if (!_ref.read(notifyServiceModeProvider)) return;
+    if (_timer != null) return;
+    _warm();
+    _timer = Timer.periodic(_warmInterval, (_) => _warm());
+  }
+
+  void _leaveBackground() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void _warm() {
+    if (!_ref.read(notifyServiceModeProvider)) return;
+    final agentId = _ref.read(agentsProvider).selected?.id;
+    if (agentId == null) return;
+    unawaited(refreshDashboardData(_ref.container, agentId));
+  }
+
+  void dispose() {
+    _leaveBackground();
+    _lifecycle.dispose();
+  }
+}
+
 /// Fresh-chat board (web ChatDashboard, chat-dashboard.tsx): the empty
 /// state IS the dashboard — today's due cards, open KB todos, recent
 /// chats and enabled cron jobs over data the backend already has. Each
@@ -54,24 +128,6 @@ final _cronJobsProvider =
 /// transcript is empty and the composer untouched.
 class ChatDashboard extends ConsumerWidget {
   const ChatDashboard({super.key});
-
-  /// Pull-to-refresh: force every pane's fetch plus the drawer's session
-  /// and project lists past the cache window. Errors are swallowed per
-  /// fetch — a failed pane keeps its cached rows (the panes' error
-  /// states surface persistent offline, not a transient refresh
-  /// failure).
-  Future<void> _refreshAll(WidgetRef ref, String agentId) async {
-    Future<void> quiet(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
-    await Future.wait([
-      quiet(ref.refresh(diaryShelvedProvider(agentId).future)),
-      quiet(ref.refresh(_cardStatsProvider(agentId).future)),
-      quiet(ref.refresh(_dueCardsProvider(agentId).future)),
-      quiet(ref.refresh(kbTodosProvider(agentId).future)),
-      quiet(ref.refresh(_cronJobsProvider(agentId).future)),
-      quiet(ref.read(sessionsProvider.notifier).reload(keep: true)),
-      quiet(ref.refresh(projectsProvider(agentId).future)),
-    ]);
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -126,7 +182,7 @@ class ChatDashboard extends ConsumerWidget {
     return RefreshIndicator(
       // Manual refresh is the escape hatch past [cacheTtl] — the cached
       // copy stays on screen while every fetch reruns.
-      onRefresh: () => _refreshAll(ref, agent.id),
+      onRefresh: () => refreshDashboardData(ref.container, agent.id),
       child: ListView(
         // The board can render shorter than the viewport (few panes,
         // empty states) — keep overscroll alive so pull-to-refresh

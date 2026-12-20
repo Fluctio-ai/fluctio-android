@@ -10,6 +10,7 @@ import 'notify/notification_poll_worker.dart';
 import 'notify/notify_hub.dart';
 import 'notify/notify_service_controller.dart';
 import 'notify/notifications_service.dart';
+import 'pages/chat/chat_dashboard.dart';
 import 'router.dart';
 import 'share/share_receiver.dart';
 import 'theme/app_theme.dart';
@@ -45,6 +46,8 @@ class FluctioApp extends ConsumerWidget {
     ref.watch(localNotifyHubProvider);
     ref.watch(todoReminderServiceProvider);
     ref.watch(serverNotificationsServiceProvider);
+    // Root-lifetime: background warm-up of the fresh-chat board's panes.
+    ref.watch(dashboardWarmProvider);
     // Root-lifetime: registers the fluctio/notify MethodChannel handler so
     // a notification tap can navigate even when the server-notification
     // login path hasn't run yet (cold start ordering, ROM-Rebuilt intents).
