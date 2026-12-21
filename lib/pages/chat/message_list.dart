@@ -8,8 +8,8 @@ import '../../api/api_client.dart';
 import '../../auth/auth_controller.dart';
 import '../../chat/chat_controller.dart';
 import '../../chat/chat_engine.dart';
+import '../../chat/channel_mark.dart';
 import '../../chat/markdown.dart';
-import '../../chat/models.dart';
 import '../../chat/produced_files.dart';
 import '../../chat/reply_options.dart';
 import '../../l10n/app_localizations.dart';
@@ -725,9 +725,12 @@ class _UserBubble extends ConsumerWidget {
     // Rhythm breathes with the font tier (WeChat parity) — see
     // fontLayoutScale.
     final f = fontLayoutScale(context);
-    // Hoisted so the badge below promotes instead of force-unwrapping
-    // the widget getter three times (flow analysis never promotes fields).
-    final channel = entry.senderChannel;
+    // Only third-party history entries carry a channel; own sends stay
+    // bare. Hoisted so the Stack below can null-check it (flow analysis
+    // never promotes fields). The bubble's padding rides along so the
+    // watermark overshoots the visible edge, not just the content box.
+    final watermark = channelWatermark(entry.senderChannel,
+        padX: 12 * f, padY: 10 * f);
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 4 * f),
       child: Align(
@@ -739,6 +742,9 @@ class _UserBubble extends ConsumerWidget {
             Container(
               padding: EdgeInsets.fromLTRB(12 * f, 10 * f, 12 * f, 10 * f),
               constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
+              // Clips the channel watermark's corner overhang — web
+              // parity for the bubble div's overflow-hidden (2ba2ddd).
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 // Web: primary/10 tint with primary text (light theme = our
                 // primaryContainer accent + onPrimaryContainer). Corners:
@@ -754,10 +760,17 @@ class _UserBubble extends ConsumerWidget {
                 ),
                 border: entry.failed ? Border.all(color: scheme.error) : null,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
+              // The watermark's negative Positioned offsets may poke past
+              // the content box — Stack stays Clip.none so the Container's
+              // rounded clip above is the only cropper (web: the span
+              // overhangs inside the overflow-hidden bubble div).
+              child: Stack(
+                clipBehavior: Clip.none,
                 children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                   if (entry.imageUrls.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
@@ -825,22 +838,6 @@ class _UserBubble extends ConsumerWidget {
                         // pinned at 1.7 here while assistant text ran 1.5).
                         style: AppTheme.readerBody(context,
                             color: scheme.onPrimaryContainer)),
-                  // Channel badge on IM-sourced user bubbles (shared
-                  // identity converges IM + web into one session — web
-                  // parity, chat-screen.tsx:182: mt-1 right-aligned
-                  // text-2xs muted label). Only third-party history
-                  // entries carry a channel; own sends stay bare.
-                  if (channel != null && channel.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        channelLabel(channel),
-                        style: TextStyle(
-                          fontSize: AppType.chatMeta,
-                          color: scheme.onPrimaryContainer
-                              .withValues(alpha: 0.7)),
-                      ),
-                    ),
                   // Awaiting the server's steer echo — dots only: the old
                   // "Thinking…" caption inside the bubble read as text
                   // the user had sent (user report); the wire never
@@ -868,6 +865,11 @@ class _UserBubble extends ConsumerWidget {
                             style: const TextStyle(fontSize: AppType.chatMeta)),
                       ),
                     ),
+                ],
+                  ),
+                  // IM channel watermark — replaces the old right-aligned
+                  // text label (web 2ba2ddd); see channelWatermark.
+                  ?watermark,
                 ],
               ),
             ),

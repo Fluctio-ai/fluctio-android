@@ -105,6 +105,9 @@ flutter:
   # tool/sync_webui.py from fastclaw's next export).
   assets:
     - assets/webui.zip
+    # IM channel brand marks (web/public/channels parity — see
+    # lib/chat/channel_mark.dart)
+    - assets/channels/
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
