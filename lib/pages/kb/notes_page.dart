@@ -4,6 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
+import '../../chat/markdown.dart';
 import '../../auth/auth_controller.dart';
 import '../../files/file_preview.dart';
 import '../../kb/kb_models.dart';
@@ -12,6 +14,7 @@ import '../../api/api_client.dart';
 import '../../l10n/app_localizations.dart';
 import '../../pages/chat/chat_image.dart';
 import '../../theme/tokens.dart';
+import '../../util/text.dart';
 import '../../ui/app_fab.dart';
 import '../../ui/chevron_list_tile.dart';
 import '../../ui/dialogs.dart';
@@ -23,6 +26,35 @@ import '../../ui/slide_action.dart';
 import 'kb_editor_page.dart';
 import 'kb_text_view_page.dart';
 import '../app_drawer.dart';
+
+/// Code fences (including whiteboard JSON) are dropped from the row's
+/// second line (web noteSnippet).
+final _fencedCodeRe = RegExp(r'```[\s\S]*?```');
+
+/// Row's primary line: explicit title, else the first non-empty markdown
+/// line with block prefixes stripped — inline emphasis/code/links stay
+/// intact for [InlineMarkdown] to render (web noteTitle).
+String noteTitle(KbNote n, String untitled) {
+  if (n.title.isNotEmpty) return n.title;
+  final derived = splitMarkdownTitle(n.contentMd).title;
+  return derived.isNotEmpty ? derived : untitled;
+}
+
+/// Row's gray-small second line: body text after the line that became the
+/// title (manual title → from line one; derived title → skip line one).
+/// Code fences are dropped, block prefixes stripped, capped at 160 chars,
+/// dropping trailing markup a hard cut can leave open (web noteSnippet).
+String noteSnippet(KbNote n) {
+  final lines = n.contentMd
+      .replaceAll(_fencedCodeRe, '')
+      .split(RegExp(r'\r?\n'))
+      .map(stripBlockPrefix)
+      .where((l) => l.isNotEmpty)
+      .toList();
+  final text = (n.title.isNotEmpty ? lines : lines.skip(1)).join(' ');
+  return truncateChars(text, 160, suffix: '')
+      .replaceFirst(RegExp(r'[*_`~\[\]]+$'), '');
+}
 
 /// Notes: markdown list + plain-text editor (upsert on save), read-only
 /// attachment listing.
@@ -117,10 +149,10 @@ class _KbNotesPageState extends ConsumerState<KbNotesPage> {
                         ),
                         child: ChevronListTile(
                         selected: _selectedId == n.id,
-                        title: Text(n.title.isEmpty ? l.noteUntitled : n.title,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(n.contentMd,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: InlineMarkdown(
+                            text: noteTitle(n, l.noteUntitled), maxLines: 1),
+                        subtitle: InlineMarkdown(
+                            text: noteSnippet(n), maxLines: 1),
                         trailing: RowMetaTime.iso(n.updatedAt),
                         onTap: () => _view(context, ref, agentId!, n),
                         onLongPress: () => showRowActionsMenu(context, [

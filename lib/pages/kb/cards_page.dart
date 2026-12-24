@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import 'kb_editor_page.dart';
@@ -23,6 +24,7 @@ import '../../theme/tokens.dart';
 import '../../ui/labeled_section.dart';
 import '../../util/dates.dart';
 import '../../chat/markdown.dart';
+import '../../files/file_preview.dart';
 import 'card_source_link.dart';
 import '../app_drawer.dart';
 
@@ -257,14 +259,14 @@ class _KbCardsPageState extends ConsumerState<KbCardsPage> {
                               ),
                               child: ChevronListTile(
                                 selected: _selected?.id == c.id,
-                                title: Text(c.question,
-                                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                                title: InlineMarkdown(
+                                    text: splitMarkdownTitle(c.question).title,
+                                    maxLines: 1),
                                 subtitle: Row(
                                   children: [
                                     Expanded(
-                                      child: Text(c.answer,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
+                                      child: InlineMarkdown(
+                                          text: c.answer, maxLines: 1),
                                     ),
                                     // Origin in the descriptor line's right
                                     // slot (diary/wiki generation — manual
@@ -332,7 +334,8 @@ class _CardViewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: Text(card.question, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          title: InlineMarkdown(
+              text: splitMarkdownTitle(card.question).title, maxLines: 1)),
       body: CardViewBody(card: card),
     );
   }
@@ -341,13 +344,13 @@ class _CardViewPage extends StatelessWidget {
 /// The card view body (question / answer / excerpt / source / schedule
 /// meta) without page chrome — shared by the pushed page and the
 /// master-detail pane.
-class CardViewBody extends StatelessWidget {
+class CardViewBody extends ConsumerWidget {
   const CardViewBody({super.key, required this.card});
 
   final KbCard card;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final status = switch (card.status) {
@@ -357,7 +360,8 @@ class CardViewBody extends StatelessWidget {
     };
     Widget section(String label, String body) => LabeledSection(
           label: label,
-          child: transcriptMarkdown(context, body),
+          child: transcriptMarkdown(context, body,
+              onTapLink: (href) => openChatLink(context, ref, href)),
         );
     return ListView(
         padding: const EdgeInsets.all(16),

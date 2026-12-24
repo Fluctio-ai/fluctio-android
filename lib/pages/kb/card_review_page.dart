@@ -4,13 +4,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../api/api_client.dart';
 import '../../chat/chat_controller.dart';
+import '../../chat/markdown.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/load_states.dart';
 import '../../ui/labeled_section.dart';
-import '../../theme/app_theme.dart';
+import '../../files/file_preview.dart';
 import '../../theme/tokens.dart';
 import 'card_source_link.dart';
 
@@ -193,10 +194,22 @@ class _KbCardReviewPageState extends ConsumerState<KbCardReviewPage> {
                         : Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text(
-                                card.question,
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.titleMedium,
+                              // Question can carry markdown (emphasis,
+                              // code, links) — same DocMarkdown shape as
+                              // the web review deck.
+                              Center(
+                                child: transcriptMarkdown(
+                                  context,
+                                  card.question,
+                                  onTapLink: (href) =>
+                                      openChatLink(context, ref, href),
+                                  styleOverlay: (base) => base.copyWith(
+                                    fontSize:
+                                        theme.textTheme.titleMedium?.fontSize,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                               ),
                               Padding(
                                 padding: const EdgeInsets.only(top: 24),
@@ -259,24 +272,32 @@ class _KbCardReviewPageState extends ConsumerState<KbCardReviewPage> {
   /// keep only the explanation segment.
   Widget _revealedBody(ThemeData theme, AppLocalizations l, KbCard card) {
     final outline = theme.colorScheme.outline;
+    void tapLink(String href) {
+      openChatLink(context, ref, href);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(card.question,
-            style: theme.textTheme.bodySmall?.copyWith(color: outline)),
+        transcriptMarkdown(context, card.question,
+            onTapLink: tapLink,
+            styleOverlay: (base) => base.copyWith(
+                fontSize: theme.textTheme.bodySmall?.fontSize, color: outline)),
         const Padding(
             padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
         if (card.sourceExcerpt.isNotEmpty) ...[
           LabeledSection(
               label: l.cardExcerpt,
-              child: Text(card.sourceExcerpt, style: AppTheme.readerBody(context))),
+              child: transcriptMarkdown(context, card.sourceExcerpt,
+                  onTapLink: tapLink,
+                  styleOverlay: (base) => base.copyWith(color: outline))),
           const SizedBox(height: 16),
         ],
         LabeledSection(
             label: l.cardExplanation,
-            child: Text(card.answer,
-                style: AppTheme.readerBody(context,
-                    color: theme.colorScheme.primary))),
+            child: transcriptMarkdown(context, card.answer,
+                onTapLink: tapLink,
+                styleOverlay: (base) =>
+                    base.copyWith(color: theme.colorScheme.primary))),
         if (CardSourceLink.navigable(card.sourceType, card.sourceRef)) ...[
           const SizedBox(height: 16),
           LabeledSection(

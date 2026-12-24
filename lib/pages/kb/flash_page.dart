@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../api/api_client.dart';
@@ -117,7 +118,7 @@ class _KbFlashPageState extends ConsumerState<KbFlashPage> {
                         ),
                         child: ChevronListTile(
                           selected: _selectedId == s.id,
-                          title: Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          title: InlineMarkdown(text: s.title, maxLines: 2),
                           trailing: RowMetaTime.iso(s.updatedAt),
                           onTap: () => _view(context, ref, agentId!, s),
                           onLongPress: () => showRowActionsMenu(context, [

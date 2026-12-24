@@ -83,27 +83,54 @@ final RegExp _mdSyntaxRe = RegExp(
 
 bool hasMarkdownSyntax(String text) => _mdSyntaxRe.hasMatch(text);
 
-/// Compact one/two-line rows (the fresh-chat dashboard todo pane) can't
-/// host the markdown pipeline — a list or heading block would break the
-/// row's ellipsis layout — so the markers [hasMarkdownSyntax] detects
-/// are stripped to plain text instead. Marker runs drop entirely, paired
-/// or not: titles are backend-clipped at ~50 bytes (deriveTitle), so a
-/// `**…**` pair is routinely cut in half and pairing-aware unwrapping
-/// would leave the orphan visible. Plain text passes through untouched —
-/// single `*` / `_` never answer [hasMarkdownSyntax] true.
+/// Block-level markdown prefixes (headings, bullets, task checkboxes,
+/// quotes, table pipes) — mirrors web markdown-sync.ts BLOCK_PREFIX_RE.
+/// Peeled one line at a time while INLINE emphasis/code/links stay intact
+/// for a markdown renderer (web InlineMarkdown) to parse.
+final _blockPrefixRe = RegExp(
+    r'^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+|>\s*|\|)');
+final _standaloneCheckboxRe = RegExp(r'^\[[~-]\]\s+');
+
+/// Peels leading block markers off [line] (repeatable, e.g. `> - # x`),
+/// keeping inline emphasis/code/links intact.
+String stripBlockPrefix(String line) {
+  var s = line.trim();
+  var prev = '';
+  while (s != prev) {
+    prev = s;
+    s = s.replaceFirst(_blockPrefixRe, '').replaceFirst(_standaloneCheckboxRe, '').trim();
+  }
+  return s;
+}
+
+/// Splits a markdown body at its first non-empty line (web
+/// splitMarkdownTitle): [title] is the subject for compact rows/chips,
+/// [details] is everything after it, rendered on detail surfaces.
+({String title, String details}) splitMarkdownTitle(String content) {
+  final lines = content.split(RegExp(r'\r?\n'));
+  final idx = lines.indexWhere((l) => l.trim().isNotEmpty);
+  if (idx < 0) return (title: '', details: '');
+  return (
+    title: stripBlockPrefix(lines[idx]),
+    details: lines.sublist(idx + 1).join('\n').trim(),
+  );
+}
+
+/// Plain-text fallback of the web's stripMdMarkers — for surfaces that
+/// want a row's markdown flattened to plain text instead of parsed.
+/// Marker runs drop entirely, paired or not: titles are backend-clipped
+/// at ~50 bytes (deriveTitle), so a `**…**` pair is routinely cut in half
+/// and pairing-aware unwrapping would leave the orphan visible. Plain
+/// text passes through untouched — single `*` / `_` never answer
+/// [hasMarkdownSyntax] true.
 String stripMarkdownInline(String text) {
   var s = text;
   // Links and images keep their label.
   s = s.replaceAllMapped(RegExp(r'!?\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
   if (hasMarkdownSyntax(s)) {
     s = s.replaceAll(RegExp(r'[*_~`]+'), '');
-    // Leading block marker (a title is one line, so first-match only);
-    // a todo checkbox rides the list marker.
-    s = s.replaceFirst(
-        RegExp(r'^\s{0,3}(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d{1,9}[.)]\s+|>\s?)'),
-        '');
   }
-  return s.trim();
+  return stripBlockPrefix(s);
 }
 
 /// `\ ` (control space) draws as a red missing-glyph box in TeX

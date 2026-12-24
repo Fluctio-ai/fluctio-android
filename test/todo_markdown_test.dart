@@ -143,12 +143,13 @@ void main() {
     expect(config.height, 1.5);
   });
 
-  testWidgets('TodoFullTitle (gantt/day-sheet rows) renders markdown too', (tester) async {
+  testWidgets('TodoFullTitle (gantt/day-sheet rows) renders inline markdown', (tester) async {
     const todo = KbSource(id: 't1', type: 'todo', title: '**重点** 任务');
     await tester.pumpWidget(host(const TodoFullTitle(todo: todo)));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byType(GptMarkdown), findsOneWidget);
+    // Compact rows use the inline parser, not the block pipeline.
+    expect(find.byType(GptMarkdown), findsNothing);
     expect(find.textContaining('**', findRichText: true), findsNothing);
   });
 

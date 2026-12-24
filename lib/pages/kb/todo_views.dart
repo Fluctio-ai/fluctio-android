@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
 import '../../chat/markdown.dart';
 import '../../files/file_preview.dart';
 import '../../kb/kb_models.dart';
@@ -188,17 +189,21 @@ Widget _dayCreateButton(AppLocalizations l, ValueChanged<DateTime> onCreateAt, D
 
 /// Title text that recovers the full content when the server truncated
 /// the row title (~50 bytes + '…', deriveTitle): fetches the source's
-/// entries once and shows the first non-empty line (web todoFirstLine)
-/// — the same recovery the list view's _TodoTile does. The line renders
-/// through [TodoBody] (markdown-aware with the plain-Text fallback), so
-/// gantt rows and day sheets style markers instead of showing them raw.
-/// Used by the gantt rows and [TodoLine]; the calendar's tiny chips keep
-/// the truncated title.
+/// entries once and shows its first non-empty line as inline markdown
+/// (web splitMarkdownTitle + InlineMarkdown), with an align-left mark when
+/// the body carries further detail. Used by the gantt rows and [TodoLine];
+/// the calendar's tiny chips keep the truncated title.
 class TodoFullTitle extends ConsumerStatefulWidget {
-  const TodoFullTitle({super.key, required this.todo, this.style});
+  const TodoFullTitle({
+    super.key,
+    required this.todo,
+    this.style,
+    this.maxLines = 2,
+  });
 
   final KbSource todo;
   final TextStyle? style;
+  final int? maxLines;
 
   @override
   ConsumerState<TodoFullTitle> createState() => _TodoFullTitleState();
@@ -229,21 +234,37 @@ class _TodoFullTitleState extends ConsumerState<TodoFullTitle> {
     if (agentId == null) return;
     try {
       final text = await ref.read(kbRepoProvider).fullText(agentId, widget.todo.id);
-      final line = text
-          .split('\n')
-          .map((l) => l.replaceFirst(RegExp('^#{1,6}\\s*'), '').trim())
-          .firstWhere((l) => l.isNotEmpty, orElse: () => '');
-      if (line.isNotEmpty && mounted) setState(() => _full = line);
+      if (text.isNotEmpty && mounted) setState(() => _full = text);
     } catch (_) {
       // Offline/failure: the truncated title stays.
     }
   }
 
   @override
-  Widget build(BuildContext context) => TodoBody(
-        text: _full ?? widget.todo.title,
-        style: widget.style,
-      );
+  Widget build(BuildContext context) {
+    final (:title, :details) = splitMarkdownTitle(_full ?? widget.todo.title);
+    final body = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Expanded(
+          child: InlineMarkdown(
+            text: title,
+            style: widget.style,
+            maxLines: widget.maxLines,
+          ),
+        ),
+        if (details.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          Icon(LucideIcons.alignLeft,
+              size: 12, color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.7)),
+        ],
+      ],
+    );
+    // Keep the finished-row fade TodoBody applied on struck styles.
+    return widget.style?.decoration == TextDecoration.lineThrough
+        ? Opacity(opacity: 0.6, child: body)
+        : body;
+  }
 }
 
 /// A todo's body on a reading surface (list rows, the session todo
@@ -820,13 +841,11 @@ class TodoCalendarView extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              // The fixed 18px chip can't host the markdown pipeline —
-              // markers strip to plain text (the dashboard todo pane's
-              // rule) instead of showing raw `**`.
-              stripMarkdownInline(seg.todo.title),
+            // Inline markdown in the fixed 18px chip (web calendar chip):
+            // first line only, markers render instead of showing raw `**`.
+            child: InlineMarkdown(
+              text: splitMarkdownTitle(seg.todo.title).title,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               // Data annotation in a fixed 18px chip — exempt from the
               // system font scale, else the chip overflows vertically.
               textScaler: TextScaler.noScaling,

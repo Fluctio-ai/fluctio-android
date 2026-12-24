@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
 import '../../chat/markdown.dart';
 import '../../chat/models.dart';
 import '../../kb/diary_models.dart';
@@ -581,8 +582,11 @@ class _TodosPane extends ConsumerWidget {
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(stripMarkdownInline(t.title),
-                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                        // Subject renders inline markdown (web TodoRow):
+                        // emphasis/code/links are parsed, not shown raw.
+                        child: InlineMarkdown(
+                            text: splitMarkdownTitle(t.title).title,
+                            maxLines: 2,
                             style: Theme.of(context).textTheme.bodySmall),
                       ),
                       if (t.endAt != null)

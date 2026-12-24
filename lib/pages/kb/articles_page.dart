@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../chat/chat_controller.dart';
+import '../../chat/inline_markdown.dart';
 import '../../kb/kb_models.dart';
 import '../../kb/kb_repo.dart';
 import '../../api/api_client.dart';
@@ -187,8 +188,8 @@ class _KbArticlesPageState extends ConsumerState<KbArticlesPage> {
                                     ),
                                     child: ChevronListTile(
                                     selected: _selectedId == s.id,
-                                    title: Text(s.title,
-                                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    title: InlineMarkdown(
+                                        text: s.title, maxLines: 1),
                                     // The sparkles are a status mark, not an
                                     // action: it appears only on articles the
                                     // deep-reading pass has processed (user
@@ -246,8 +247,8 @@ class _KbArticlesPageState extends ConsumerState<KbArticlesPage> {
       itemBuilder: (context, i) {
         final r = results[i];
         return ChevronListTile(
-          title: Text(r.sourceTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(r.snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
+          title: InlineMarkdown(text: r.sourceTitle, maxLines: 1),
+          subtitle: InlineMarkdown(text: r.snippet, maxLines: 2),
           onTap: () => _open(r.sourceId, r.sourceTitle),
         );
       },
