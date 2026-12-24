@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'oklch.dart';
 
-/// Design tokens, transcribed 1:1 from fastclaw `web/src/app/globals.css`
+/// Design tokens, transcribed 1:1 from fluctio `web/src/app/globals.css`
 /// (:root light block, .dark dark block). Keep the oklch literals exactly
 /// in sync with the CSS when the web theme changes; entries where the CSS
 /// already names a hex value keep that hex so both ends stay bit-identical.

@@ -20,7 +20,7 @@
 
 ## 0. 背景与范围
 
-- **产品**：fluctio (FastClaw) Android 客户端 —— 自托管网关的 Flutter 应用。主任务是 AI 聊天，外围是知识库（articles/notes/flash/bookmarks/todos/cards/diary）、wiki、files、todo、agents 设置。
+- **产品**：Fluctio Android 客户端 —— 自托管网关的 Flutter 应用。主任务是 AI 聊天，外围是知识库（articles/notes/flash/bookmarks/todos/cards/diary）、wiki、files、todo、agents 设置。
 - **目标设备**：手机窄屏（Android）。页面以列表和阅读列为主，没有复杂大屏布局。
 - **任务性质**：存量项目 UI 优化（非重设计、非流程改造）。可重新决定偶然形成的视觉默认值，品牌资产保留。
 - **现状盘点**（2026-10-08，`lib/` 全仓）：

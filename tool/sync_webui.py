@@ -1,10 +1,10 @@
-"""Sync fastclaw's next-export snapshot into the app as ONE zip asset.
+"""Sync fluctio's web-export snapshot into the app as ONE zip asset.
 
 Route A of the bundled-webui plan: zips fluctio/web/out ->
 assets/webui.zip, excluding the whiteboard bundle (excalidraw, ~14MB)
 that wiki/research never load. One zip instead of 900+ loose assets —
 Flutter's directory assets don't recurse, and a single deflated entry
-keeps the APK delta small. Run after building fastclaw's web.
+keeps the APK delta small. Run after building fluctio's web.
 
 Usage: python tool/sync_webui.py
 """
@@ -22,7 +22,7 @@ EXCLUDE_TOP = {'excalidraw'}
 
 def main():
     if not os.path.isdir(SRC):
-        sys.exit(f'missing export at {SRC} — build fastclaw web first')
+        sys.exit(f'missing export at {SRC} — build fluctio web first')
     os.makedirs(os.path.dirname(DST), exist_ok=True)
     total = 0
     count = 0

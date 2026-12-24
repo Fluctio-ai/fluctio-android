@@ -4,7 +4,7 @@ import 'package:flutter/painting.dart';
 
 /// OkLCH → sRGB [Color], mirroring what CSS `oklch()` does in the browser.
 ///
-/// The web theme (fastclaw `web/src/app/globals.css`) stores every palette
+/// The web theme (fluctio `web/src/app/globals.css`) stores every palette
 /// entry as an oklch literal; converting at runtime — instead of pasting
 /// hand-converted hex — keeps the token table byte-for-byte comparable with
 /// the CSS source of truth.

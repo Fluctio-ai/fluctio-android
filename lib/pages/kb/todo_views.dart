@@ -15,7 +15,7 @@ import '../../ui/load_states.dart';
 import '../../util/dates.dart';
 
 /// Calendar + Gantt todo surfaces — a port of the web TodosView
-/// calendar pane (fastclaw knowledge-views.tsx) extended with week and
+/// calendar pane (fluctio web knowledge-views.tsx) extended with week and
 /// day granularities (app-only; the web ships month). One shared
 /// period anchor, Monday-first grids with per-day track bars, and a
 /// day-column gantt whose bars span start→due (clipped at the window

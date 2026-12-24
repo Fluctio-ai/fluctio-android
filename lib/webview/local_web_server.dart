@@ -18,7 +18,7 @@ import '../auth/auth_controller.dart';
 /// carry the session cookie via dio.
 ///
 /// Route A of the local-webui plan: the snapshot is synced from
-/// fastclaw/web/out by tool/sync_webui.py (one deflated zip, ~7.5MB).
+/// fluctio/web/out by tool/sync_webui.py (one deflated zip, ~7.5MB).
 /// Extracted once into app-support storage and re-extracted whenever
 /// the bundled zip changes (size-stamped). Any path miss falls back to
 /// the SPA shell, exactly like a static host would.

@@ -249,7 +249,7 @@ class KbInsights {
   final List<({String text, String tag})> quotes;
   final List<String> actions;
 
-  /// Sprouts (知识延展, InsightSprouts in fastclaw kb/types.go): intro
+  /// Sprouts (知识延展, InsightSprouts in fluctio internal/kb/types.go): intro
   /// plus seeds with their Aha moments, and the optional cross-domain
   /// echo validating one seed quote across other lenses.
   final String sproutsIntro;

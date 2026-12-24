@@ -321,7 +321,7 @@ Future<void> _deleteTodo(
 }
 
 /// Full text of a todo row. The list's `title` is server-truncated to
-/// ~50 bytes (deriveTitle, fastclaw store_types.go) — barely 16 Chinese
+/// ~50 bytes (deriveTitle, fluctio internal/kb/store_types.go) — barely 16 Chinese
 /// chars — so rows marked with a trailing ellipsis fetch their full
 /// content from the source's entries and wrap it here instead.
 class _TodoTile extends ConsumerStatefulWidget {

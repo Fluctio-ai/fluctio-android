@@ -47,7 +47,7 @@ class WikiRepo {
 
   /// Contract §8 — **endpoint pending on the backend** (UpsertPage
   /// exists internally, no HTTP route yet). Fails with 404 until the
-  /// fastclaw handler lands; the caller surfaces the failure.
+  /// backend route lands; the caller surfaces the failure.
   Future<void> save(String agentId, String pageId,
       {required String title, required String body}) async {
     await _dio.put('/api/agents/$agentId/wiki/pages/${Uri.encodeComponent(pageId)}',

@@ -1,5 +1,5 @@
 name: fluctio_android
-description: "fluctio (FastClaw) Android client — Flutter app for self-hosted fluctio gateways."
+description: "Fluctio Android client — Flutter app for self-hosted Fluctio gateways."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -102,7 +102,7 @@ flutter:
   generate: true
 
   # Route A bundled webui (wiki/workflows shells; synced by
-  # tool/sync_webui.py from fastclaw's next export).
+  # tool/sync_webui.py from fluctio's web export).
   assets:
     - assets/webui.zip
     # IM channel brand marks (web/public/channels parity — see
