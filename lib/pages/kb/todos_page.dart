@@ -122,7 +122,7 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
                               granularity: _granularity,
                               onGranularity: _setGranularity,
                               onAnchor: _setAnchor,
-                              onOpen: (t) => _edit(context, ref, agentId!, t),
+                              onOpen: (t) => _openDetail(context, ref, agentId!, t),
                               onCreateAt: (d) =>
                                   _edit(context, ref, agentId!, null, initialDate: d),
                             ),
@@ -132,7 +132,7 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
                               granularity: _granularity,
                               onGranularity: _setGranularity,
                               onAnchor: _setAnchor,
-                              onOpen: (t) => _edit(context, ref, agentId!, t),
+                              onOpen: (t) => _openDetail(context, ref, agentId!, t),
                             ),
                         },
                       ),
@@ -155,6 +155,17 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
         _granularity = g;
         _anchor = g.normalize(_anchor);
       });
+
+  /// Reading a todo opens its full content in a detail sheet; the editor
+  /// is one tap away on that sheet, not the only way to see the body.
+  void _openDetail(
+          BuildContext context, WidgetRef ref, String agentId, KbSource todo) =>
+      showTodoDetailSheet(
+        context,
+        agentId: agentId,
+        todo: todo,
+        onEdit: (t) => _edit(context, ref, agentId, t),
+      );
 
   Widget _listView(BuildContext context, ThemeData theme, AppLocalizations l,
       String agentId, List<KbSource> list) {
@@ -185,18 +196,34 @@ class _KbTodosPageState extends ConsumerState<KbTodosPage> {
                   fontWeight: FontWeight.w600),
             ),
           ),
-          for (final t in g.value) _TodoTile(todo: t, agentId: agentId),
+          for (final t in g.value)
+            _TodoTile(
+              todo: t,
+              agentId: agentId,
+              // Single tap opens the full todo detail directly — no
+              // intermediate date sheet / second tap.
+              onTap: () => _openDetail(context, ref, agentId, t),
+            ),
         ],
+        // 12px gutters match the calendar/gantt frames (their ListViews
+        // already carry EdgeInsets.all(12)); the list's rows take their
+        // own padding, so only the archive cards need the inset here.
         if (done.isNotEmpty)
-          UndatedStrip(
-              items: done,
-              label: l.todoStatusDone,
-              onOpen: (t) => _edit(context, ref, agentId, t)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: UndatedStrip(
+                items: done,
+                label: l.todoStatusDone,
+                onOpen: (t) => _openDetail(context, ref, agentId, t)),
+          ),
         if (cancelled.isNotEmpty)
-          UndatedStrip(
-              items: cancelled,
-              label: l.todoStatusCancelled,
-              onOpen: (t) => _edit(context, ref, agentId, t)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: UndatedStrip(
+                items: cancelled,
+                label: l.todoStatusCancelled,
+                onOpen: (t) => _openDetail(context, ref, agentId, t)),
+          ),
       ],
     );
   }
@@ -320,44 +347,25 @@ Future<void> _deleteTodo(
   }
 }
 
-/// Full text of a todo row. The list's `title` is server-truncated to
-/// ~50 bytes (deriveTitle, fluctio internal/kb/store_types.go) — barely 16 Chinese
-/// chars — so rows marked with a trailing ellipsis fetch their full
-/// content from the source's entries and wrap it here instead.
+/// One uniform-height todo row: the first line of the markdown body
+/// (TodoFullTitle), not the whole body — tapping the row opens the
+/// full todo detail sheet directly.
 class _TodoTile extends ConsumerStatefulWidget {
-  const _TodoTile({required this.todo, required this.agentId});
+  const _TodoTile({
+    required this.todo,
+    required this.agentId,
+    required this.onTap,
+  });
 
   final KbSource todo;
   final String agentId;
+  final VoidCallback onTap;
 
   @override
   ConsumerState<_TodoTile> createState() => _TodoTileState();
 }
 
 class _TodoTileState extends ConsumerState<_TodoTile> {
-  String? _fullText;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.todo.title.endsWith('…')) {
-      _loadFullText();
-    }
-  }
-
-  void _loadFullText() async {
-    try {
-      // Full text lives in the source's entries (repo.fullText joins
-      // the chunks — same rule as the editor's initial load).
-      final text = await ref
-          .read(kbRepoProvider)
-          .fullText(widget.agentId, widget.todo.id);
-      if (text.isNotEmpty && mounted) setState(() => _fullText = text);
-    } catch (_) {
-      // Offline/failure: the truncated title stays on screen.
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -410,11 +418,12 @@ class _TodoTileState extends ConsumerState<_TodoTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              // Full text wraps — the list is the primary surface for reading
-              // todo content, so nothing is ellipsized away. Markdown
-              // bodies render; plain ones stay the bare Text they were.
-              child: TodoBody(
-                text: _fullText ?? todo.title,
+              // Only the first markdown line with an align-left mark
+              // when there is more detail — every row stays one line
+              // tall, tap to read the full body.
+              child: TodoFullTitle(
+                todo: todo,
+                maxLines: 1,
                 style: done
                     ? TextStyle(
                         decoration: TextDecoration.lineThrough,
@@ -432,6 +441,7 @@ class _TodoTileState extends ConsumerState<_TodoTile> {
           ],
         ),
       ),
+      onTap: widget.onTap,
       onLongPress: () => showRowActionsMenu(context, [
         RowAction(
           icon: LucideIcons.penLine,

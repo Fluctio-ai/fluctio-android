@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../api/api_client.dart';
 import '../../chat/chat_controller.dart';
 import '../../chat/inline_markdown.dart';
 import '../../chat/markdown.dart';
@@ -11,6 +14,7 @@ import '../../kb/kb_repo.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/load_states.dart';
 import '../../util/dates.dart';
 
@@ -187,18 +191,27 @@ Widget _dayCreateButton(AppLocalizations l, ValueChanged<DateTime> onCreateAt, D
       ),
     );
 
-/// Title text that recovers the full content when the server truncated
-/// the row title (~50 bytes + '…', deriveTitle): fetches the source's
-/// entries once and shows its first non-empty line as inline markdown
-/// (web splitMarkdownTitle + InlineMarkdown), with an align-left mark when
-/// the body carries further detail. Used by the gantt rows and [TodoLine];
-/// the calendar's tiny chips keep the truncated title.
+/// Does the server-derived title hide part of the body? deriveTitle
+/// keeps only the first non-empty line clipped at 50 bytes + '…', while
+/// [totalChars] is the full content's byte length — so byte comparison
+/// catches both clipped first lines and multi-line bodies whose first
+/// line was short enough not to get an ellipsis.
+bool _hasTodoDetails(KbSource t) =>
+    t.title.endsWith('…') || utf8.encode(t.title).length < t.totalChars;
+
+/// Compact one-line preview of a todo: shows ONLY the first non-empty
+/// line as inline markdown (web splitMarkdownTitle + InlineMarkdown),
+/// with an align-left mark when the body carries further detail. Fetches
+/// the source's entries when the derived title hides content so clipped
+/// inline markers get repaired. Shared by the list rows, day sheets,
+/// undated strips and gantt rows — all rows keep one uniform height;
+/// tapping opens the full body on a detail surface.
 class TodoFullTitle extends ConsumerStatefulWidget {
   const TodoFullTitle({
     super.key,
     required this.todo,
     this.style,
-    this.maxLines = 2,
+    this.maxLines = 1,
   });
 
   final KbSource todo;
@@ -215,7 +228,7 @@ class _TodoFullTitleState extends ConsumerState<TodoFullTitle> {
   @override
   void initState() {
     super.initState();
-    if (widget.todo.title.endsWith('…')) _load();
+    if (_hasTodoDetails(widget.todo)) _load();
   }
 
   @override
@@ -225,7 +238,7 @@ class _TodoFullTitleState extends ConsumerState<TodoFullTitle> {
     // same spot must not keep the old title's fetched text.
     if (old.todo.id != widget.todo.id) {
       _full = null;
-      if (widget.todo.title.endsWith('…')) _load();
+      if (_hasTodoDetails(widget.todo)) _load();
     }
   }
 
@@ -305,6 +318,215 @@ class TodoBody extends ConsumerWidget {
     return s?.decoration == TextDecoration.lineThrough
         ? Opacity(opacity: 0.6, child: body)
         : body;
+  }
+}
+
+/// Full read-only view of one todo. The list title is only the first
+/// line (deriveTitle), so the sheet fetches the source's entries and
+/// renders the complete markdown body plus status/date metadata, with
+/// complete / edit / delete actions — reading never requires the editor.
+void showTodoDetailSheet(
+  BuildContext context, {
+  required String agentId,
+  required KbSource todo,
+  required void Function(KbSource) onEdit,
+}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      barrierColor: AppTheme.scrimColor,
+      builder: (_) => _TodoDetailSheet(
+        agentId: agentId,
+        todo: todo,
+        onEdit: onEdit,
+      ),
+    );
+
+class _TodoDetailSheet extends ConsumerStatefulWidget {
+  const _TodoDetailSheet({
+    required this.agentId,
+    required this.todo,
+    required this.onEdit,
+  });
+
+  final String agentId;
+  final KbSource todo;
+  final void Function(KbSource) onEdit;
+
+  @override
+  ConsumerState<_TodoDetailSheet> createState() => _TodoDetailSheetState();
+}
+
+class _TodoDetailSheetState extends ConsumerState<_TodoDetailSheet> {
+  String? _fullText;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final text =
+          await ref.read(kbRepoProvider).fullText(widget.agentId, widget.todo.id);
+      if (mounted) {
+        setState(() {
+          _fullText = text.isNotEmpty ? text : widget.todo.title;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      // Offline/failure: the derived title is still readable.
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _invalidate() {
+    ref.invalidate(kbTodosProvider(widget.agentId));
+    ref.invalidate(kbSourcesProvider(widget.agentId));
+  }
+
+  Future<void> _toggle() async {
+    final next = widget.todo.status == 'done' ? 'pending' : 'done';
+    try {
+      await ref
+          .read(kbRepoProvider)
+          .updateTodo(widget.agentId, widget.todo.id, status: next);
+      _invalidate();
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showApiError(context, e);
+    }
+  }
+
+  Future<void> _delete() async {
+    if (!await confirmDelete(context)) return;
+    try {
+      await ref
+          .read(kbRepoProvider)
+          .deleteSource(widget.agentId, widget.todo.id);
+      _invalidate();
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showApiError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final l = AppLocalizations.of(context)!;
+    final todo = widget.todo;
+    final done = todo.status == 'done';
+    final cancelled = todo.status == 'cancelled';
+    final span = _spanText(todo);
+    final (chipFg, chipBg) = _statusChipColors(context, todo.status);
+    final statusLabel = switch (todo.status) {
+      'in_progress' => l.todoStatusInProgress,
+      'done' => l.todoStatusDone,
+      'cancelled' => l.todoStatusCancelled,
+      _ => l.todoStatusPending,
+    };
+    return ConstrainedBox(
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: chipBg,
+                      borderRadius: BorderRadius.all(AppRadius.nested),
+                    ),
+                    child: Text(statusLabel,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: chipFg)),
+                  ),
+                  if (span.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Text(span,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: scheme.outline)),
+                  ],
+                  if (_overdue(todo)) ...[
+                    const SizedBox(width: 6),
+                    _overdueDot(context),
+                    const SizedBox(width: 4),
+                    Text(l.dashTodoOverdue,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                            color: paletteOf(context).destructive)),
+                  ],
+                ],
+              ),
+            ),
+            Divider(height: 1, color: scheme.outlineVariant),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: _loading
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : TodoBody(
+                        text: _fullText ?? todo.title,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          decoration: done || cancelled
+                              ? TextDecoration.lineThrough
+                              : null,
+                          decorationColor: scheme.outline,
+                          color: done || cancelled ? scheme.outline : null,
+                        ),
+                      ),
+              ),
+            ),
+            Divider(height: 1, color: scheme.outlineVariant),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _toggle,
+                    icon: Icon(
+                        done ? LucideIcons.rotateCcw : LucideIcons.squareCheckBig,
+                        size: 16),
+                    label: Text(done ? l.todoStatusPending : l.todoStatusDone),
+                  ),
+                  const Spacer(),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onEdit(todo);
+                    },
+                    icon: const Icon(LucideIcons.penLine, size: 16),
+                    label: Text(l.kbEdit),
+                  ),
+                  IconButton(
+                    onPressed: _delete,
+                    icon: Icon(LucideIcons.trash2,
+                        size: 18, color: paletteOf(context).destructive),
+                    tooltip: l.chatDelete,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -735,7 +957,6 @@ class TodoCalendarView extends StatelessWidget {
   Widget _cell(BuildContext context, DateTime day, String todayK, _CalLayout layout,
       {required bool compact}) {
     final theme = Theme.of(context);
-    final l = AppLocalizations.of(context)!;
     final scheme = theme.colorScheme;
     final k = _dayKey(day);
     final inMonth = day.month == anchor.month;
@@ -754,7 +975,15 @@ class TodoCalendarView extends StatelessWidget {
 
     return Expanded(
       child: InkWell(
-        onTap: () => _openDaySheet(context, l, day, layout.byDay[k] ?? const [], onOpen, onCreateAt),
+        onTap: () => showTodoDaySheet(
+          context,
+          day: day,
+          todos: (layout.byDay[k] ?? const <_CalSeg>[])
+              .map((seg) => seg.todo)
+              .toList(growable: false),
+          onOpen: onOpen,
+          onCreateAt: onCreateAt,
+        ),
         child: Container(
           // Fixed height keeps the week row aligned without stretch
           // (web cells are min-h 76/96; 74 fits two bars + +N on a
@@ -864,20 +1093,20 @@ class TodoCalendarView extends StatelessWidget {
   }
 }
 
-/// The day sheet a calendar cell opens: full [TodoLine] rows for the
-/// day plus a "new todo" action dated that day at 09:00 (the web's
-/// mobile cell behavior).
-void _openDaySheet(
-  BuildContext context,
-  AppLocalizations l,
-  DateTime day,
-  List<_CalSeg> segs,
-  void Function(KbSource) onOpen,
-  ValueChanged<DateTime> onCreateAt,
-) {
+/// The day sheet a calendar cell opens: [TodoLine] rows for that date
+/// in schedule order plus a "new todo" action at 09:00 (the web's
+/// mobile cell behavior). Selecting a row opens its full detail sheet.
+void showTodoDaySheet(
+  BuildContext context, {
+  required DateTime day,
+  required List<KbSource> todos,
+  required void Function(KbSource) onOpen,
+  required ValueChanged<DateTime> onCreateAt,
+}) {
+  final l = AppLocalizations.of(context)!;
   // Schedule order like the day views; the calendar cell's own chip
   // track layout stays as built (user feedback).
-  final ordered = [...segs]..sort((a, b) => compareTodosByStart(a.todo, b.todo));
+  final ordered = [...todos]..sort(compareTodosByStart);
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -893,7 +1122,7 @@ void _openDaySheet(
                 style: Theme.of(sheetContext).textTheme.titleSmall),
           ),
           Flexible(
-            child: segs.isEmpty
+            child: ordered.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                     child: Text(l.kbNoTodos,
@@ -902,12 +1131,12 @@ void _openDaySheet(
                 : ListView(
                     shrinkWrap: true,
                     children: [
-                      for (final seg in ordered)
+                      for (final t in ordered)
                         TodoLine(
-                          todo: seg.todo,
+                          todo: t,
                           onOpen: () {
                             Navigator.of(sheetContext).pop();
-                            onOpen(seg.todo);
+                            onOpen(t);
                           },
                         ),
                     ],
@@ -915,7 +1144,7 @@ void _openDaySheet(
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            // Pop first so the editor page pushes after the sheet is
+            // Pop first so the next surface pushes after the sheet is
             // gone (same for the create button's 9:00 default).
             child: _dayCreateButton(l, (d) {
               Navigator.of(sheetContext).pop();

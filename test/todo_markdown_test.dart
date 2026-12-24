@@ -1,10 +1,14 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:fluctio_android/chat/chat_controller.dart';
 import 'package:fluctio_android/chat/markdown.dart';
 import 'package:fluctio_android/kb/kb_models.dart';
+import 'package:fluctio_android/kb/kb_repo.dart';
 import 'package:fluctio_android/l10n/app_localizations.dart';
 import 'package:fluctio_android/pages/kb/todo_views.dart';
 import 'package:fluctio_android/theme/app_theme.dart';
@@ -13,16 +17,24 @@ import 'package:fluctio_android/theme/app_theme.dart';
 /// sheet share [TodoBody]); plain text keeps the bare-Text row it always
 /// had.
 void main() {
-  Widget host(Widget child) => ProviderScope(
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('zh'),
-          home: Scaffold(
-            body: ListView(children: [ListTile(title: child)]),
-          ),
+  Widget app(Widget child) => MaterialApp(
+        theme: AppTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: ListView(children: [ListTile(title: child)]),
         ),
+      );
+
+  Widget host(Widget child) => ProviderScope(child: app(child));
+
+  Widget hostWithRepo(Widget child, KbRepo repo) => ProviderScope(
+        overrides: [
+          kbRepoProvider.overrideWithValue(repo),
+          agentsProvider.overrideWith(_FakeAgents.new),
+        ],
+        child: app(child),
       );
 
   group('hasMarkdownSyntax', () {
@@ -161,4 +173,57 @@ void main() {
     // Collapsed by default — the rows stay hidden until expanded.
     expect(find.text('已办的事'), findsNothing);
   });
+
+  testWidgets('compact rows preview only the first markdown line', (tester) async {
+    const todo = KbSource(id: 't1', type: 'todo', title: '**重点** 任务', totalChars: 40);
+    await tester.pumpWidget(hostWithRepo(
+      const TodoFullTitle(todo: todo),
+      _FakeKbRepo('**重点** 任务\n- 详细步骤一\n- 详细步骤二'),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GptMarkdown), findsNothing);
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+    expect(find.textContaining('详细步骤', findRichText: true), findsNothing);
+    // Align-left mark signals there is more detail behind the preview.
+    expect(find.byIcon(LucideIcons.alignLeft), findsOneWidget);
+  });
+
+  testWidgets('showTodoDetailSheet renders the complete body and routes edit', (tester) async {
+    const todo = KbSource(
+        id: 't1', type: 'todo', title: '第一行', status: 'pending', totalChars: 40);
+    KbSource? edited;
+    await tester.pumpWidget(hostWithRepo(
+      const SizedBox.shrink(),
+      _FakeKbRepo('第一行\n\n- 详细步骤一\n- 详细步骤二'),
+    ));
+    showTodoDetailSheet(
+      tester.element(find.byType(SizedBox)),
+      agentId: 'a1',
+      todo: todo,
+      onEdit: (t) => edited = t,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GptMarkdown), findsOneWidget);
+    expect(find.textContaining('详细步骤一', findRichText: true), findsOneWidget);
+    expect(find.textContaining('详细步骤二', findRichText: true), findsOneWidget);
+    expect(find.text('待执行'), findsOneWidget);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(edited?.id, 't1');
+  });
+}
+
+class _FakeKbRepo extends KbRepo {
+  _FakeKbRepo(this.full) : super(Dio());
+  final String full;
+
+  @override
+  Future<String> fullText(String agentId, String sourceId) async => full;
+}
+
+class _FakeAgents extends AgentsController {
+  @override
+  AgentsState build() => const AgentsState(selectedId: 'a1');
 }
