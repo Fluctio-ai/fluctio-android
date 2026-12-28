@@ -65,6 +65,22 @@ void main() {
     });
   });
 
+  group('canPrintWorkspaceFile', () {
+    test('supports pdf, text and native bitmap formats', () {
+      for (final n in ['doc.pdf', 'notes.md', 'script.py', 'photo.png',
+          'photo.jpg', 'photo.webp', 'photo.bmp', 'animated.gif']) {
+        expect(canPrintWorkspaceFile(n), isTrue, reason: n);
+      }
+    });
+
+    test('rejects svg, html, media and unknown binaries', () {
+      for (final n in ['vector.svg', 'page.html', 'song.mp3', 'clip.mp4',
+          'archive.zip', 'data.bin']) {
+        expect(canPrintWorkspaceFile(n), isFalse, reason: n);
+      }
+    });
+  });
+
   group('highlightModeFor', () {
     test('resolves known extensions to their language mode', () {
       expect(identical(highlightModeFor('script.py'), langPython), isTrue);

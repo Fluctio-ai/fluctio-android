@@ -4,8 +4,11 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.OpenableColumns
 import android.widget.Toast
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +18,7 @@ class MainActivity : FlutterActivity() {
     private val toastChannelName = "fluctio/toast"
     private val notifyChannelName = "fluctio/notify"
     private val gestureChannelName = "fluctio/gestures"
+    private val printChannelName = "fluctio/print"
 
     /// Route queued by a notification tap that arrived before Dart was
     /// listening (cold start). Handed over on the channel's first call.
@@ -86,6 +90,47 @@ class MainActivity : FlutterActivity() {
                             if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                         ).show()
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, printChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "print" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val name = call.argument<String>("name") ?: "fluctio-document"
+                        if (path.isEmpty()) {
+                            result.error("missing-args", "path required", null)
+                        } else {
+                            try {
+                                val manager = getSystemService(PrintManager::class.java)
+                                manager.print(
+                                    name,
+                                    FilePrintAdapter(File(path), name),
+                                    PrintAttributes.Builder().build(),
+                                )
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("print-failed", e.message, null)
+                            }
+                        }
+                    }
+                    "printHtml" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val name = call.argument<String>("name") ?: "fluctio-document"
+                        val cookie = call.argument<String>("cookie") ?: ""
+                        if (url.isEmpty()) {
+                            result.error("missing-args", "url required", null)
+                        } else {
+                            HtmlPrintRequest(
+                                this,
+                                url,
+                                name,
+                                cookie,
+                                result,
+                            )
+                        }
                     }
                     else -> result.notImplemented()
                 }

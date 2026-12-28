@@ -94,6 +94,15 @@ bool canInlinePreview(String name) {
   return imgExts.contains(ext) || isTextFileName(name) || ext == 'pdf';
 }
 
+/// Types the Android print adapter can render without remote assets/fonts.
+/// SVG needs a vector renderer, so it stays preview-only for now.
+bool canPrintWorkspaceFile(String name) {
+  final ext = workspaceFileExt(name);
+  return ext == 'pdf' ||
+      isTextFileName(name) ||
+      (imgExts.contains(ext) && ext != 'svg');
+}
+
 /// Extension (or lowercased basename for extension-less files) →
 /// highlight.js mode. Keys mirror [workspaceFileExt] output plus the
 /// well-known base names ('Dockerfile' has no extension — the basename

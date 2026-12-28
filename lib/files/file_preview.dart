@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'media_proxy.dart';
 import 'media_viewer.dart';
 import 'code_viewer.dart';
 import 'file_kind.dart';
+import 'file_print.dart';
 import '../pages/kb/kb_text_view_page.dart';
 import '../webview/web_container.dart';
 import 'agent_files.dart';
@@ -102,6 +104,15 @@ Future<void> openWorkspaceFilePreview(
       openImageViewer(
         context,
         [chatImageProvider(gatewayUrl(path), baseUrl: auth.baseUrl, cookie: auth.sid)],
+        actions: canPrintWorkspaceFile(name)
+            ? [
+                FilePrintButton(
+                  name: name,
+                  loadBytes: () => repo.fetchBytes(agentId, path,
+                      sessionId: sessionId),
+                ),
+              ]
+            : const [],
       );
       return;
     }
@@ -135,11 +146,17 @@ Future<void> openWorkspaceFilePreview(
     if (ext == 'pdf') {
       // Native pdfium rendering (pdfrx) — WebView can't embed pdfs.
       final bytes = await repo.fetchBytes(agentId, path, sessionId: sessionId);
+      final data = Uint8List.fromList(bytes);
       if (!context.mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: Text(name)),
-          body: PdfViewer.data(Uint8List.fromList(bytes), sourceName: name),
+          appBar: AppBar(
+            title: Text(name),
+            actions: [
+              FilePrintButton(name: name, loadBytes: () async => data),
+            ],
+          ),
+          body: PdfViewer.data(data, sourceName: name),
         ),
       ));
       return;
@@ -152,7 +169,15 @@ Future<void> openWorkspaceFilePreview(
       if (!context.mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (pageContext) => Scaffold(
-          appBar: AppBar(title: Text(name)),
+          appBar: AppBar(
+            title: Text(name),
+            actions: [
+              FilePrintButton(
+                name: name,
+                loadBytes: () async => utf8.encode(await text),
+              ),
+            ],
+          ),
           body: textPreviewBody(pageContext, name, text, pathLine: path),
         ),
       ));

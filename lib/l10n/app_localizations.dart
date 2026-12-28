@@ -1778,6 +1778,24 @@ abstract class AppLocalizations {
   /// **'已保存到系统下载目录'**
   String get downloadDone;
 
+  /// No description provided for @printFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'打印'**
+  String get printFile;
+
+  /// No description provided for @printPreparing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备打印…'**
+  String get printPreparing;
+
+  /// No description provided for @printFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统打印界面'**
+  String get printFailed;
+
   /// No description provided for @cardExcerpt.
   ///
   /// In zh, this message translates to:

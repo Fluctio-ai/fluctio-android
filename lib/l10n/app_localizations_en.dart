@@ -951,6 +951,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadDone => 'Saved to Downloads';
 
   @override
+  String get printFile => 'Print';
+
+  @override
+  String get printPreparing => 'Preparing to print…';
+
+  @override
+  String get printFailed => 'Couldn\'t open the system print dialog';
+
+  @override
   String get cardExcerpt => 'Original text';
 
   @override

@@ -13,10 +13,11 @@ import '../../theme/tokens.dart';
 /// vertical drags it can actually pan, so at base scale vertical goes
 /// to this page's dismiss detector and horizontal goes to the PageView.
 class ImageViewerPage extends StatefulWidget {
-  const ImageViewerPage({super.key, required this.providers, this.initialIndex = 0});
+  const ImageViewerPage({super.key, required this.providers, this.initialIndex = 0, this.actions = const []});
 
   final List<ImageProvider> providers;
   final int initialIndex;
+  final List<Widget> actions;
 
   @override
   State<ImageViewerPage> createState() => _ImageViewerPageState();
@@ -46,6 +47,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         iconTheme: const IconThemeData(color: Colors.white),
+        actions: widget.actions,
       ),
       body: Stack(
         children: [
@@ -126,10 +128,11 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
 }
 
 void openImageViewer(BuildContext context, List<ImageProvider> providers,
-    {int initialIndex = 0}) {
+    {int initialIndex = 0, List<Widget> actions = const []}) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => ImageViewerPage(providers: providers, initialIndex: initialIndex)),
+        builder: (_) => ImageViewerPage(
+            providers: providers, initialIndex: initialIndex, actions: actions)),
   );
 }

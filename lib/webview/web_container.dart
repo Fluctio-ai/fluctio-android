@@ -11,6 +11,7 @@ import '../files/agent_files.dart';
 import '../l10n/app_localizations.dart';
 import '../pages/app_drawer.dart';
 import '../ui/fling_detector.dart';
+import '../util/app_toast.dart';
 import 'local_web_server.dart';
 
 /// Web-app routes the native app embeds in the fallback container — the
@@ -25,6 +26,9 @@ abstract final class WebRoutes {
   /// (the one non-web-page path the container legitimately loads).
   static String agentFile(String agentId, String path) =>
       '/api/agents/$agentId/files/${encodeWorkspacePath(path)}';
+
+  static bool isAgentFile(String path) =>
+      path.startsWith('/api/agents/') && path.contains('/files/');
 }
 
 /// Generic WebView fallback container (ticket 10): expensive web
@@ -52,9 +56,12 @@ class WebContainerPage extends ConsumerStatefulWidget {
 }
 
 class _WebContainerPageState extends ConsumerState<WebContainerPage> {
+  static const _printChannel = MethodChannel('fluctio/print');
+
   WebViewController? _controller;
   int _stackIndex = 0; // 0 = loading, 1 = content, 2 = error
   bool _local = false;
+  bool _printing = false;
   // Resolved in build() — Theme.of is illegal in initState and flaky in
   // async callbacks; the injection callback reads this field.
   bool _dark = false;
@@ -164,6 +171,29 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
     });
   }
 
+  Future<void> _printHtml() async {
+    final controller = _controller!;
+    final l = AppLocalizations.of(context)!;
+    final cookie = ref.read(authControllerProvider).sid ?? '';
+    setState(() => _printing = true);
+    AppToast.show(l.printPreparing);
+    try {
+      final url = await controller.currentUrl();
+      if (url == null || url.isEmpty) {
+        throw StateError('The current page has no URL');
+      }
+      await _printChannel.invokeMethod<void>('printHtml', {
+        'url': url,
+        'name': widget.title,
+        'cookie': cookie,
+      });
+    } catch (_) {
+      await AppToast.show(l.printFailed);
+    } finally {
+      if (mounted) setState(() => _printing = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -203,7 +233,18 @@ class _WebContainerPageState extends ConsumerState<WebContainerPage> {
       appBar: widget.showTitle
           ? AppBar(
               leading: ShellDrawerButton.adaptive(context),
-              title: Text(widget.title))
+              title: Text(widget.title),
+              actions: [
+                if (WebRoutes.isAgentFile(widget.path))
+                  IconButton(
+                    tooltip: l.printFile,
+                    onPressed: _printing || _controller == null
+                        ? null
+                        : _printHtml,
+                    icon: const Icon(LucideIcons.printer, size: 20),
+                  ),
+              ],
+            )
           : null,
       // Drawer: hosted by the AppShell on phones (side-by-side dock).
       // DrawerFling: the WebView's horizontal drags bubble scroll
@@ -302,7 +343,8 @@ class _ErrorView extends StatelessWidget {
 /// the new-chat page instead of the content.
 void openWebContainer(BuildContext context, String title, String path) {
   Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => WebContainerPage(title: title, path: path)),
+    MaterialPageRoute<void>(
+        builder: (_) => WebContainerPage(title: title, path: path)),
   );
 }
 

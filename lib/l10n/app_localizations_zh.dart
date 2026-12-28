@@ -895,6 +895,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get downloadDone => '已保存到系统下载目录';
 
   @override
+  String get printFile => '打印';
+
+  @override
+  String get printPreparing => '正在准备打印…';
+
+  @override
+  String get printFailed => '无法打开系统打印界面';
+
+  @override
   String get cardExcerpt => '原始内容';
 
   @override

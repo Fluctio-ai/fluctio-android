@@ -7,6 +7,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../auth/auth_controller.dart';
 import '../../files/agent_files.dart';
 import '../../files/file_preview.dart';
+import '../../files/file_print.dart';
 import '../../files/workspace_files.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/breakpoints.dart';
@@ -135,6 +136,13 @@ class WorkspacePanel extends ConsumerWidget {
                           refreshWorkspaceFiles(ref, agentId, sessionId),
                     ),
                 ],
+                if (previewPath != null && canPrintWorkspaceFile(previewPath))
+                  FilePrintButton(
+                    name: previewPath.split('/').last,
+                    loadBytes: () => ref
+                        .read(agentFilesRepoProvider)
+                        .fetchBytes(agentId, previewPath, sessionId: sessionId),
+                  ),
                 IconButton(
                   tooltip: l.chatFiles,
                   icon: const Icon(LucideIcons.x, size: 18),
