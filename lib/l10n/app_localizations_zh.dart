@@ -1114,6 +1114,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateDownload => '下载更新';
 
   @override
+  String get updateCheckFailed => '检查更新失败，可在「更新代理」中切换线路重试';
+
+  @override
+  String get updateProxyTitle => '更新代理';
+
+  @override
+  String get updateProxyDesc => '国内网络可选用 GitHub 加速代理，检查更新与 APK 下载走同一线路';
+
+  @override
+  String get updateProxyAuto => '自动选择';
+
+  @override
+  String get updateProxyAutoDesc => '依次尝试内置线路，失败自动切换；均不可用时直连';
+
+  @override
+  String get updateProxyDirect => '直连 GitHub';
+
+  @override
+  String get updateProxyDirectDesc => '不使用代理';
+
+  @override
+  String get updateProxyCustom => '自定义代理';
+
+  @override
+  String get updateProxyCustomHint => 'https://gh-proxy.com/';
+
+  @override
+  String get updateProxyInvalid => '请输入有效的代理地址，如 https://gh-proxy.com/';
+
+  @override
+  String updateProxyUsing(Object proxy) {
+    return '下载加速：$proxy';
+  }
+
+  @override
   String get confirm => '确定';
 
   @override

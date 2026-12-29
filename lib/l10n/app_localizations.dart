@@ -2204,6 +2204,72 @@ abstract class AppLocalizations {
   /// **'下载更新'**
   String get updateDownload;
 
+  /// No description provided for @updateCheckFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败，可在「更新代理」中切换线路重试'**
+  String get updateCheckFailed;
+
+  /// No description provided for @updateProxyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新代理'**
+  String get updateProxyTitle;
+
+  /// No description provided for @updateProxyDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'国内网络可选用 GitHub 加速代理，检查更新与 APK 下载走同一线路'**
+  String get updateProxyDesc;
+
+  /// No description provided for @updateProxyAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动选择'**
+  String get updateProxyAuto;
+
+  /// No description provided for @updateProxyAutoDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'依次尝试内置线路，失败自动切换；均不可用时直连'**
+  String get updateProxyAutoDesc;
+
+  /// No description provided for @updateProxyDirect.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连 GitHub'**
+  String get updateProxyDirect;
+
+  /// No description provided for @updateProxyDirectDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'不使用代理'**
+  String get updateProxyDirectDesc;
+
+  /// No description provided for @updateProxyCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义代理'**
+  String get updateProxyCustom;
+
+  /// No description provided for @updateProxyCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'https://gh-proxy.com/'**
+  String get updateProxyCustomHint;
+
+  /// No description provided for @updateProxyInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的代理地址，如 https://gh-proxy.com/'**
+  String get updateProxyInvalid;
+
+  /// No description provided for @updateProxyUsing.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载加速：{proxy}'**
+  String updateProxyUsing(Object proxy);
+
   /// No description provided for @confirm.
   ///
   /// In zh, this message translates to:

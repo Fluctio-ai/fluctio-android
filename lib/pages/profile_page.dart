@@ -6,6 +6,7 @@ import '../auth/auth_controller.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../update/update_service.dart';
+import '../update/update_proxy_dialog.dart';
 import 'agents/agent_settings_page.dart';
 import '../l10n/app_localizations.dart';
 import '../notify/notify_service_controller.dart';
@@ -53,9 +54,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final go = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          content: Text(update.notes.isEmpty
-              ? '${update.current} → ${update.tag.substring(1)}'
-              : update.notes, maxLines: 6, overflow: TextOverflow.ellipsis),
+          title: Text(l.updateAvailable),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(update.notes.isEmpty
+                  ? '${update.current} → ${update.tag.substring(1)}'
+                  : update.notes, maxLines: 6, overflow: TextOverflow.ellipsis),
+              if (update.proxyLabel != null) ...[
+                const SizedBox(height: AppSpace.sm),
+                Text(l.updateProxyUsing(update.proxyLabel!),
+                    style:
+                        AppTheme.listSubtitleStyle(Theme.of(context).colorScheme)),
+              ],
+            ],
+          ),
           actionsPadding: EdgeInsets.zero,
           actions: [
             dialogActionsBar(
@@ -71,9 +85,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         await ref.read(updateServiceProvider).openDownload(update.apkUrl!);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.errorNetwork)));
-      }
+      AppToast.show(l.updateCheckFailed, long: true);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
@@ -235,6 +247,16 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(LucideIcons.chevronRight, size: 18),
               ),
+              Consumer(builder: (context, ref, _) {
+                final proxy = ref.watch(updateProxyProvider);
+                return SettingsTile(
+                  icon: LucideIcons.zap,
+                  label: l.updateProxyTitle,
+                  value: proxy.label(l.updateProxyAuto, l.updateProxyDirect),
+                  onTap: () => showUpdateProxyDialog(context, ref),
+                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                );
+              }),
             ],
           ),
         ],

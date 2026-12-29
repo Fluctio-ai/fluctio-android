@@ -1172,6 +1172,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateDownload => 'Download update';
 
   @override
+  String get updateCheckFailed =>
+      'Update check failed — try another line in Update proxy';
+
+  @override
+  String get updateProxyTitle => 'Update proxy';
+
+  @override
+  String get updateProxyDesc =>
+      'Use a GitHub accelerator when direct access is slow; both the check and APK download use it';
+
+  @override
+  String get updateProxyAuto => 'Auto';
+
+  @override
+  String get updateProxyAutoDesc =>
+      'Tries built-in lines in order, falls back to direct if all fail';
+
+  @override
+  String get updateProxyDirect => 'Direct (GitHub)';
+
+  @override
+  String get updateProxyDirectDesc => 'No proxy';
+
+  @override
+  String get updateProxyCustom => 'Custom proxy';
+
+  @override
+  String get updateProxyCustomHint => 'https://gh-proxy.com/';
+
+  @override
+  String get updateProxyInvalid =>
+      'Enter a valid proxy base URL, e.g. https://gh-proxy.com/';
+
+  @override
+  String updateProxyUsing(Object proxy) {
+    return 'Download via $proxy';
+  }
+
+  @override
   String get confirm => 'OK';
 
   @override
