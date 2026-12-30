@@ -172,7 +172,10 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
     final agentId = widget.agentId;
     return switch (_tab) {
       'profile' => _profileTab(),
-      'models' => _ModelTab(current: '${_scope!['model'] ?? ''}', onSaved: _savePatch),
+      'models' => _ModelTab(
+          agentId: agentId,
+          current: '${_scope!['model'] ?? ''}',
+          onSaved: _savePatch),
       'skills' => _SkillsTab(agentId: agentId),
       'mcp' => _McpTab(config: _config!, onSaved: _savePatch),
       'plugins' => _PluginsTab(scope: _scope!, onSaved: _savePatch),
@@ -219,13 +222,20 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
 /// Model + provider switch — the phone's only agent-level LLM control.
 /// The agent's `model` override is a `"<providerName>/<modelId>"` string
 /// (handlers_agents.go:620; the backend resolves the prefix against the
-/// provider rows, provider_models.go:64). Providers and their preset
-/// model lists come from the server (GET /api/providers) — the phone only
+/// provider rows, provider_models.go:64). Provider rows come from
+/// `providersForAgent` — the runtime resolution view (system → agent,
+/// shadowed by name, scope.go:85) — so the agent's own provider rows
+/// (web "Agent 下面的设置") are visible and selectable. The phone only
 /// switches; an empty provider clears the override (follow system
 /// default).
 class _ModelTab extends ConsumerStatefulWidget {
-  const _ModelTab({required this.current, required this.onSaved});
+  const _ModelTab({
+    required this.agentId,
+    required this.current,
+    required this.onSaved,
+  });
 
+  final String agentId;
   final String current;
   final Future<void> Function(Map<String, dynamic> patch) onSaved;
 
@@ -264,7 +274,10 @@ class _ModelTabState extends ConsumerState<_ModelTab> {
   Future<void> _load() async {
     try {
       final repo = ref.read(settingsRepoProvider);
-      final (providers, builtin) = await (repo.providers(), repo.builtinModels()).wait;
+      final (providers, builtin) = await (
+        repo.providersForAgent(widget.agentId),
+        repo.builtinModels(),
+      ).wait;
       if (!mounted) return;
       setState(() {
         _providers = providers;

@@ -73,10 +73,28 @@ class SettingsRepo {
 
   // ---- providers (模型服务) ----
 
-  Future<List<Map<String, dynamic>>> providers() async => parseRows(
-      (await _dio.get('/api/providers')).data,
+  /// 显式作用域行 — agent 层传 `('agent', agentId)`（读需拥有该 agent），
+  /// system 层传 `('system')`（读开放），见 authorizeScope
+  /// (handlers_scoped.go:41)。不要用无参调用：后端按调用者角色回退
+  /// 作用域（handlers_scoped.go:144），永远不含 agent 层行。
+  Future<List<Map<String, dynamic>>> providersInScope(String scope,
+          [String scopeId = '']) async => parseRows(
+      (await _dio.get('/api/providers',
+              queryParameters: {'scope': scope, 'scopeId': scopeId}))
+          .data,
       key: 'providers',
       fromJson: (m) => m);
+
+  /// agent 模型切换器的解析视图：并行拉 system + agent 两层并按 name
+  /// 内层整行遮蔽 —— 与后端运行时解析链一致（scope.go:85），下拉里
+  /// 每一项都真实可解析。user 层已退役（scope.go:22），不拉。
+  Future<List<Map<String, dynamic>>> providersForAgent(String agentId) async {
+    final (systemRows, agentRows) = await (
+      providersInScope('system'),
+      providersInScope('agent', agentId),
+    ).wait;
+    return mergeScopedProviders(system: systemRows, agent: agentRows);
+  }
 
   Future<void> saveProvider({String? id, required Map<String, dynamic> body}) => id == null
       ? _dio.post('/api/providers',
@@ -116,3 +134,19 @@ class SettingsRepo {
 
 final settingsRepoProvider =
     Provider<SettingsRepo>((ref) => SettingsRepo(ref.watch(apiClientProvider)));
+
+/// Merge provider rows across scopes the way the runtime resolves them:
+/// [agent] rows shadow same-name [system] rows, replacing the entry
+/// wholesale (scope.go:13-15, 85). Unnamed rows are dropped.
+List<Map<String, dynamic>> mergeScopedProviders({
+  required List<Map<String, dynamic>> system,
+  required List<Map<String, dynamic>> agent,
+}) {
+  final byName = <String, Map<String, dynamic>>{};
+  for (final p in [...system, ...agent]) {
+    final name = '${p['name'] ?? ''}';
+    if (name.isEmpty) continue;
+    byName[name] = p;
+  }
+  return byName.values.toList();
+}
