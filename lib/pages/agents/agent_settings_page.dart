@@ -223,11 +223,11 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
 /// The agent's `model` override is a `"<providerName>/<modelId>"` string
 /// (handlers_agents.go:620; the backend resolves the prefix against the
 /// provider rows, provider_models.go:64). Provider rows come from
-/// `providersForAgent` — the runtime resolution view (system → agent,
-/// shadowed by name, scope.go:85) — so the agent's own provider rows
-/// (web "Agent 下面的设置") are visible and selectable. The phone only
-/// switches; an empty provider clears the override (follow system
-/// default).
+/// `providersForAgent` — the server-side resolution view (merged=1:
+/// system → agent, shadowed by name, scope.ProvidersResolved) — so the
+/// agent's own provider rows (web "Agent 下面的设置") are visible and
+/// selectable. The phone only switches; an empty provider clears the
+/// override (follow system default).
 class _ModelTab extends ConsumerStatefulWidget {
   const _ModelTab({
     required this.agentId,

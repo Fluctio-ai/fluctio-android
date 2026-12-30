@@ -73,28 +73,21 @@ class SettingsRepo {
 
   // ---- providers (模型服务) ----
 
-  /// 显式作用域行 — agent 层传 `('agent', agentId)`（读需拥有该 agent），
-  /// system 层传 `('system')`（读开放），见 authorizeScope
-  /// (handlers_scoped.go:41)。不要用无参调用：后端按调用者角色回退
-  /// 作用域（handlers_scoped.go:144），永远不含 agent 层行。
-  Future<List<Map<String, dynamic>>> providersInScope(String scope,
-          [String scopeId = '']) async => parseRows(
-      (await _dio.get('/api/providers',
-              queryParameters: {'scope': scope, 'scopeId': scopeId}))
-          .data,
-      key: 'providers',
-      fromJson: (m) => m);
-
-  /// agent 模型切换器的解析视图：并行拉 system + agent 两层并按 name
-  /// 内层整行遮蔽 —— 与后端运行时解析链一致（scope.go:85），下拉里
-  /// 每一项都真实可解析。user 层已退役（scope.go:22），不拉。
-  Future<List<Map<String, dynamic>>> providersForAgent(String agentId) async {
-    final (systemRows, agentRows) = await (
-      providersInScope('system'),
-      providersInScope('agent', agentId),
-    ).wait;
-    return mergeScopedProviders(system: systemRows, agent: agentRows);
-  }
+  /// agent 模型切换器的解析视图：`merged=1` 由后端按运行时同一规则
+  /// 合并两层返回（system → agent 按 name 整行遮蔽，后端
+  /// scope.ProvidersResolved），下拉里每一项都真实可解析。不要客户端
+  /// 自行合并多份 scope 拉取——后端改遮蔽方式时会静默错配；也不要用
+  /// 无参调用：后端按调用者角色回退作用域，永远不含 agent 层行。
+  Future<List<Map<String, dynamic>>> providersForAgent(String agentId) async =>
+      parseRows(
+          (await _dio.get('/api/providers', queryParameters: {
+            'scope': 'agent',
+            'scopeId': agentId,
+            'merged': '1',
+          }))
+              .data,
+          key: 'providers',
+          fromJson: (m) => m);
 
   Future<void> saveProvider({String? id, required Map<String, dynamic> body}) => id == null
       ? _dio.post('/api/providers',
@@ -134,19 +127,3 @@ class SettingsRepo {
 
 final settingsRepoProvider =
     Provider<SettingsRepo>((ref) => SettingsRepo(ref.watch(apiClientProvider)));
-
-/// Merge provider rows across scopes the way the runtime resolves them:
-/// [agent] rows shadow same-name [system] rows, replacing the entry
-/// wholesale (scope.go:13-15, 85). Unnamed rows are dropped.
-List<Map<String, dynamic>> mergeScopedProviders({
-  required List<Map<String, dynamic>> system,
-  required List<Map<String, dynamic>> agent,
-}) {
-  final byName = <String, Map<String, dynamic>>{};
-  for (final p in [...system, ...agent]) {
-    final name = '${p['name'] ?? ''}';
-    if (name.isEmpty) continue;
-    byName[name] = p;
-  }
-  return byName.values.toList();
-}
