@@ -30,7 +30,6 @@ import 'chat_dashboard.dart';
 import 'composer.dart';
 import 'message_list.dart';
 import 'panels.dart';
-import 'typing_dots.dart';
 import 'workspace_panel.dart';
 
 /// Attachment source picked in the composer's paperclip sheet.
@@ -753,7 +752,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // WeChat-style live working status (web workingLabel parity): shown
     // in the AppBar subtitle whenever a turn is in flight — including
     // after a refresh / scroll-up / rewind resync restored from
-    // `turnInFlight` — and in the pinned strip above the composer.
+    // `turnInFlight`. This is the single status indicator (user call
+    // 2026-12-30: no duplicate strip above the composer).
     final runningTool = active?.runningToolName;
     final workingLabel = active == null || !active.turnActive
         ? null
@@ -881,14 +881,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   rewindSupported && !readOnly ? _armResend : null),
                     ),
                   ),
-                  // Bottom chrome stack (z: transcript < fade < front
-                  // column). The 32px fade band keeps its original seat
-                  // straddling the top of this Stack (top: -16); the front
-                  // column paints AFTER it, so the working strip's text
-                  // floats ON the fade (semi-transparent edge just above
-                  // the glyphs, opaque band behind them) instead of being
-                  // covered by it. Idle layout (no working strip) is
-                  // pixel-identical to the pre-strip composer fade.
+                  // Bottom chrome: a 32px fade band straddling the top of
+                  // this Stack (top: -16) so the transcript dissolves into
+                  // the composer, with the slash palette / retry pill /
+                  // composer painted after it.
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -951,11 +947,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             _RetryPill(
                               attempt: active.statusHint,
                               rateLimited: active.statusReason == 'rate_limit',
-                            )
-                          else if (workingLabel != null)
-                            // Pinned working strip floating on the fade band
-                            // above the composer (web parity).
-                            _WorkingStrip(label: workingLabel),
+                            ),
                           Composer(
                             controller: _input,
                             focusNode: _inputFocus,
@@ -1091,39 +1083,6 @@ class _SlashPalette extends StatelessWidget {
             },
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Pinned working indicator above the composer: three drifting surge-cyan
-/// dots + the current activity label. Unlike a bubble inside the reverse
-/// transcript, it never scrolls off-screen when the user reads older
-/// history mid-turn.
-class _WorkingStrip extends StatelessWidget {
-  const _WorkingStrip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.xs),
-      child: Row(
-        children: [
-          TypingDots(size: 5, color: scheme.primary.withValues(alpha: 0.85)),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(color: scheme.outline),
-            ),
-          ),
-        ],
       ),
     );
   }
