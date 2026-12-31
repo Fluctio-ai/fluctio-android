@@ -11,10 +11,13 @@ import '../../l10n/app_localizations.dart';
 import '../../research/research_models.dart';
 import '../../research/research_repo.dart';
 import '../../theme/tokens.dart';
+import '../../ui/breakpoints.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/load_states.dart';
 import '../../ui/row_meta.dart';
 import '../../util/open_url.dart';
+import 'research_canvas.dart';
+import 'research_widgets.dart';
 
 /// Native research outline (web `research-outline.tsx`, below-xl form):
 /// a focused level carousel — the focused parent on top, its children as
@@ -37,6 +40,11 @@ class _ResearchDetailPageState extends ConsumerState<ResearchDetailPage>
   bool _pathSeeded = false;
   String? _activeId;
   String? _expandedId;
+
+  /// Wide (tablet landscape) canvas state: the selected node whose detail
+  /// panel is open, and a user override of the default view mode.
+  String? _canvasSelectedId;
+  bool? _canvasOverride;
   final Set<String> _checked = {};
   bool _spawning = false;
   bool _composing = false;
@@ -173,35 +181,58 @@ class _ResearchDetailPageState extends ConsumerState<ResearchDetailPage>
     ref.invalidate(researchTreeProvider(key));
   }
 
+  Future<String?> _createNode(
+    (String, String) key,
+    String parentId,
+    String question,
+  ) async {
+    final q = question.trim();
+    if (q.isEmpty || _spawning) return null;
+    setState(() => _spawning = true);
+    try {
+      final nodeId =
+          await ref.read(researchRepoProvider).createNode(key.$1, key.$2, parentId, q);
+      if (!mounted) return null;
+      _followUp.clear();
+      ref.invalidate(researchTreeProvider(key));
+      setState(() => _spawning = false);
+      return nodeId;
+    } catch (e) {
+      if (!mounted) return null;
+      setState(() => _spawning = false);
+      showApiError(context, e);
+      return null;
+    }
+  }
+
   Future<void> _spawn(
     (String, String) key,
     List<String> path,
     ResearchNode parent,
     String question,
   ) async {
-    final q = question.trim();
-    if (q.isEmpty || _spawning) return;
-    setState(() => _spawning = true);
-    try {
-      final nodeId =
-          await ref.read(researchRepoProvider).createNode(key.$1, key.$2, parent.id, q);
-      if (!mounted) return;
+    final nodeId = await _createNode(key, parent.id, question);
+    if (nodeId == null || !mounted) return;
+    setState(() {
+      // Web parity: spawning under a card enters it so the new running
+      // child is visible immediately.
+      _pathSeeded = true;
+      _path = [...path, parent.id];
+      _activeId = nodeId.isEmpty ? null : nodeId;
+      _expandedId = null;
+    });
+  }
+
+  void _selectCanvas(ResearchNode node) {
+    setState(() {
+      _canvasSelectedId = node.id;
       _followUp.clear();
-      setState(() {
-        _spawning = false;
-        // Web parity: spawning under a card enters it so the new running
-        // child is visible immediately.
-        _pathSeeded = true;
-        _path = [...path, parent.id];
-        _activeId = nodeId.isEmpty ? null : nodeId;
-        _expandedId = null;
-      });
-      ref.invalidate(researchTreeProvider(key));
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _spawning = false);
-      showApiError(context, e);
-    }
+    });
+  }
+
+  void _deselectCanvas() {
+    if (_canvasSelectedId == null) return;
+    setState(() => _canvasSelectedId = null);
   }
 
   Future<void> _compose((String, String) key) async {
@@ -328,6 +359,10 @@ class _ResearchDetailPageState extends ConsumerState<ResearchDetailPage>
     final tree = async.value;
     _syncPolling(key, tree);
     final title = tree?.research.title ?? '';
+    // Tablet landscape (the shared wide gate): default to the infinite
+    // canvas — the web's ≥xl form — with an outline fallback in the bar.
+    final wide = isChatSplit(context);
+    final showCanvas = wide && (_canvasOverride ?? true);
 
     return Scaffold(
       appBar: AppBar(
@@ -337,6 +372,20 @@ class _ResearchDetailPageState extends ConsumerState<ResearchDetailPage>
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (wide)
+            IconButton(
+              tooltip: showCanvas ? l.researchViewOutline : l.researchViewCanvas,
+              onPressed: () {
+                setState(() {
+                  _canvasOverride = !showCanvas;
+                  if (showCanvas) _canvasSelectedId = null;
+                });
+              },
+              icon: Icon(
+                showCanvas ? LucideIcons.listTree : LucideIcons.network,
+                size: 20,
+              ),
+            ),
           if (_checked.isNotEmpty)
             IconButton(
               tooltip: l.researchCompose,
@@ -364,7 +413,22 @@ class _ResearchDetailPageState extends ConsumerState<ResearchDetailPage>
                   retryLabel: l.chatLoadAgents,
                 )
               : const SkeletonListView())
-          : _buildTree(context, key, tree),
+          : (showCanvas
+              ? ResearchCanvasView(
+                  tree: tree,
+                  selectedId: _canvasSelectedId,
+                  checkedIds: _checked,
+                  spawning: _spawning,
+                  followUp: _followUp,
+                  onSelect: _selectCanvas,
+                  onDeselect: _deselectCanvas,
+                  onToggleCheck: _toggleCheck,
+                  onStop: (node) => _stop(key, node),
+                  onRetry: (node) => _retry(key, node),
+                  onSpawn: (parentId, question) =>
+                      _createNode(key, parentId, question),
+                )
+              : _buildTree(context, key, tree)),
     );
   }
 
@@ -696,7 +760,7 @@ class _ResearchCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _StatusDot(status: node.status),
+                  ResearchStatusDot(status: node.status),
                   const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: Text(
@@ -739,7 +803,7 @@ class _ResearchCard extends StatelessWidget {
                     ),
                     OutlinedButton(
                       onPressed: onStop,
-                      style: _compactButton,
+                      style: researchCompactButton,
                       child: Text(l.researchStop),
                     ),
                   ],
@@ -761,7 +825,7 @@ class _ResearchCard extends StatelessWidget {
                     const SizedBox(width: AppSpace.sm),
                     OutlinedButton(
                       onPressed: onRetry,
-                      style: _compactButton,
+                      style: researchCompactButton,
                       child: Text(l.researchRetry),
                     ),
                   ],
@@ -770,7 +834,7 @@ class _ResearchCard extends StatelessWidget {
                 if (expanded) ...[
                   if (sources.isNotEmpty) ...[
                     const SizedBox(height: AppSpace.sm),
-                    _SourcesBlock(sources: sources),
+                    ResearchSourcesBlock(sources: sources),
                   ],
                   const SizedBox(height: AppSpace.sm),
                   transcriptMarkdown(
@@ -779,7 +843,7 @@ class _ResearchCard extends StatelessWidget {
                     onTapLink: (href) => openExternalUrl(href),
                   ),
                   const SizedBox(height: AppSpace.md),
-                  _FollowUp(
+                  ResearchFollowUp(
                     options: node.options,
                     controller: followUp,
                     spawning: spawning,
@@ -811,11 +875,11 @@ class _ResearchCard extends StatelessWidget {
                     ),
                     if (!expanded && sources.isNotEmpty) ...[
                       const SizedBox(width: 2),
-                      _TierDot(tier: bestTier),
+                      ResearchTierDot(tier: bestTier),
                       const SizedBox(width: 4),
                       Flexible(
                         child: InkWell(
-                          onTap: () => _showSources(context, sources),
+                          onTap: () => showResearchSourcesSheet(context, sources),
                           child: Text(
                             '${l.researchSourcesCount(sources.length)} · '
                             '${l.researchDomainsCount(domains)}',
@@ -863,212 +927,3 @@ class _ResearchCard extends StatelessWidget {
   }
 }
 
-class _StatusDot extends StatelessWidget {
-  const _StatusDot({required this.status});
-
-  final ResearchNodeStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = switch (status) {
-      ResearchNodeStatus.running => scheme.primary,
-      ResearchNodeStatus.failed => scheme.error,
-      ResearchNodeStatus.done => scheme.outline,
-    };
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      ),
-    );
-  }
-}
-
-class _TierDot extends StatelessWidget {
-  const _TierDot({required this.tier});
-
-  final int tier;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = paletteOf(context);
-    final scheme = Theme.of(context).colorScheme;
-    final color = tier == 1
-        ? palette.success
-        : tier == 2
-            ? palette.warning
-            : scheme.outline;
-    return Container(
-      width: 6,
-      height: 6,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
-  }
-}
-
-class _SourcesBlock extends StatelessWidget {
-  const _SourcesBlock({required this.sources});
-
-  final List<ResearchSource> sources;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l.researchSourcesCount(sources.length),
-            style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline)),
-        const SizedBox(height: AppSpace.xs),
-        Wrap(
-          spacing: AppSpace.xs,
-          runSpacing: AppSpace.xs,
-          children: [
-            for (var i = 0; i < sources.length; i++)
-              InkWell(
-                onTap: () => openExternalUrl(sources[i].url),
-                borderRadius: AppRadius.controlBorder,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _TierDot(tier: sources[i].tier),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${i + 1}. ${sources[i].domain}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 11,
-                          color: scheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _FollowUp extends StatelessWidget {
-  const _FollowUp({
-    required this.options,
-    required this.controller,
-    required this.spawning,
-    required this.onSpawn,
-  });
-
-  final List<String> options;
-  final TextEditingController controller;
-  final bool spawning;
-  final ValueChanged<String> onSpawn;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (options.isNotEmpty) ...[
-          Wrap(
-            spacing: AppSpace.xs,
-            runSpacing: AppSpace.xs,
-            children: [
-              for (final o in options)
-                OutlinedButton(
-                  onPressed: spawning ? null : () => onSpawn(o),
-                  style: _compactButton,
-                  child: Text(o),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpace.sm),
-        ],
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: controller,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (v) {
-                  if (!spawning) onSpawn(v);
-                },
-                decoration: InputDecoration(
-                  hintText: l.researchFollowUpPlaceholder,
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpace.xs),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, value, _) => IconButton(
-                tooltip: l.chatSend,
-                onPressed: spawning || value.text.trim().isEmpty
-                    ? null
-                    : () => onSpawn(value.text),
-                icon: const Icon(LucideIcons.send, size: 18),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-final _compactButton = ButtonStyle(
-  visualDensity: VisualDensity.compact,
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: AppType.secondary)),
-);
-
-void _showSources(BuildContext context, List<ResearchSource> sources) {
-  final l = AppLocalizations.of(context)!;
-  showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      return SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: AppSpace.md),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpace.lg, 0, AppSpace.lg, AppSpace.sm),
-              child: Text(l.researchSourcesTitle,
-                  style: theme.textTheme.titleSmall),
-            ),
-            for (var i = 0; i < sources.length; i++)
-              ListTile(
-                dense: true,
-                leading: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Center(child: _TierDot(tier: sources[i].tier)),
-                ),
-                title: Text('${i + 1}. ${sources[i].domain}'),
-                subtitle: Text(sources[i].url,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () => openExternalUrl(sources[i].url),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-}

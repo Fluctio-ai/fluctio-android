@@ -308,6 +308,48 @@ abstract class AppLocalizations {
   /// **'引用来源'**
   String get researchSourcesTitle;
 
+  /// No description provided for @researchViewCanvas.
+  ///
+  /// In zh, this message translates to:
+  /// **'画布视图'**
+  String get researchViewCanvas;
+
+  /// No description provided for @researchViewOutline.
+  ///
+  /// In zh, this message translates to:
+  /// **'大纲视图'**
+  String get researchViewOutline;
+
+  /// No description provided for @researchCanvasZoomOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'缩小'**
+  String get researchCanvasZoomOut;
+
+  /// No description provided for @researchCanvasZoomIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'放大'**
+  String get researchCanvasZoomIn;
+
+  /// No description provided for @researchCanvasReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置视图'**
+  String get researchCanvasReset;
+
+  /// No description provided for @researchSpawn.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开追问'**
+  String get researchSpawn;
+
+  /// No description provided for @researchDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'详情'**
+  String get researchDetail;
+
   /// No description provided for @navTools.
   ///
   /// In zh, this message translates to:

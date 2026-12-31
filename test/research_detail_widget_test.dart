@@ -154,4 +154,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A1 summary'), findsOneWidget);
   });
+
+  testWidgets('tablet landscape uses the canvas and opens the detail panel',
+      (tester) async {
+    tester.view.physicalSize = const Size(2560, 1600);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        agentsProvider.overrideWith(_OneAgent.new),
+        researchRepoProvider.overrideWithValue(_FakeRepo()),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const ResearchDetailPage(rid: 'res_1'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // Canvas form: every node is laid out on the canvas, zoom controls
+    // are visible, and the outline's next-level strip is gone.
+    expect(find.text('Research title'), findsWidgets);
+    expect(find.byTooltip('Zoom in'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('Child B question?'), findsOneWidget);
+    expect(find.text('A1 question?'), findsOneWidget);
+    expect(find.text('Next level'), findsNothing);
+
+    // Selecting a card opens the docked detail panel with the full answer
+    // and follow-up form.
+    final details = find.descendant(
+      of: find.byKey(const ValueKey('canvas-card-n1')),
+      matching: find.text('Details'),
+    );
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    expect(find.text('1 source'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.x), findsOneWidget);
+    expect(find.text('A follow-up?'), findsNWidgets(2));
+
+    // Close the panel, then switch to the outline fallback.
+    await tester.tap(find.byIcon(LucideIcons.x));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(LucideIcons.x), findsNothing);
+    expect(find.text('1 source'), findsNothing);
+
+    await tester.tap(find.byIcon(LucideIcons.listTree));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Zoom in'), findsNothing);
+    expect(find.text('Child A question?'), findsOneWidget);
+  });
 }

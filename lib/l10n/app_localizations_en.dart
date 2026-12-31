@@ -154,6 +154,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get researchSourcesTitle => 'Sources';
 
   @override
+  String get researchViewCanvas => 'Canvas view';
+
+  @override
+  String get researchViewOutline => 'Outline view';
+
+  @override
+  String get researchCanvasZoomOut => 'Zoom out';
+
+  @override
+  String get researchCanvasZoomIn => 'Zoom in';
+
+  @override
+  String get researchCanvasReset => 'Reset view';
+
+  @override
+  String get researchSpawn => 'Expand follow-up';
+
+  @override
+  String get researchDetail => 'Details';
+
+  @override
   String get navTools => 'Tools';
 
   @override

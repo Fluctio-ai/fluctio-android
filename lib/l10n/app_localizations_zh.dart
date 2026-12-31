@@ -128,6 +128,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get researchSourcesTitle => '引用来源';
 
   @override
+  String get researchViewCanvas => '画布视图';
+
+  @override
+  String get researchViewOutline => '大纲视图';
+
+  @override
+  String get researchCanvasZoomOut => '缩小';
+
+  @override
+  String get researchCanvasZoomIn => '放大';
+
+  @override
+  String get researchCanvasReset => '重置视图';
+
+  @override
+  String get researchSpawn => '展开追问';
+
+  @override
+  String get researchDetail => '详情';
+
+  @override
   String get navTools => '工具';
 
   @override
